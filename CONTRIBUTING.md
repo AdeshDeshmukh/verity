@@ -17,6 +17,18 @@ Keep each pull request focused on one change a reviewer can verify independently
 
 Use the [pull request template](.github/pull_request_template.md) to record the checks you ran and any limitations.
 
+## Sign off each commit
+
+Read the [Developer Certificate of Origin](https://developercertificate.org/).
+If you can certify your contribution, use `git commit -s` to add your
+`Signed-off-by` line. It must match the commit author's name and email.
+Keep the matching sign-off in the final message when squash merging.
+
+Run `bash scripts/check-dco.sh origin/main HEAD` to check your branch locally.
+CI checks each commit in a pull request to `main` and runs `npm ci`,
+`npm run lint` and `npm run build` with Node.js 24. Pushes to `main` and
+`ci/**` also run these checks so workflow changes can be tested before review.
+
 ## Before submitting
 
 Review the staged changes with `git diff --cached`. Keep local credentials, database files and build output out of the commit. Use synthetic examples in reports, screenshots and test fixtures.
