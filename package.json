@@ -12,7 +12,8 @@
     "build": "npm run build --workspaces",
     "lint": "eslint .",
     "test": "npm run test --workspaces",
-    "test:integration": "npm run test:integration --workspace @verity/server"
+    "test:integration": "npm run test:integration --workspace @verity/server",
+    "test:browser": "npm run build && node --env-file-if-exists=.env --test server/browser/review.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
