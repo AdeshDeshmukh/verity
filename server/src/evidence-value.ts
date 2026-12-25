@@ -56,3 +56,21 @@ export function reviveEvidenceValue(_key: string, value: unknown, context?: { so
   }
   return value;
 }
+
+// A reviver sees only the last occurrence of a key. Scan the original string
+// tokens, decoding names with JSON.parse so escaped equivalents also match.
+// Native JSON parsing remains responsible for syntax and number validation.
+export function checkUniqueKeys(text: string) {
+  const objects: Set<string>[] = [];
+  for (const [token] of text.matchAll(/[{}]|"(?:[^"\\]|\\.)*"\s*:?/g)) {
+    if (token === '{') objects.push(new Set());
+    else if (token === '}') objects.pop();
+    else if (token.endsWith(':')) {
+      const keys = objects.at(-1);
+      if (!keys) continue;
+      const key: string = JSON.parse(token.slice(0, -1));
+      if (keys.has(key)) throw new EvidenceValueError('Duplicate JSON key. Use each name only once per object.');
+      keys.add(key);
+    }
+  }
+}

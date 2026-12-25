@@ -117,10 +117,15 @@ test('narrow report and review preserve spacing and keyboard scrolling after a 4
     await page.getByRole('button', { name: 'Save verification' }).click();
     return response;
   };
+  // Simulate additional bytes in transit so the server's 413 path still runs
+  // even though the form now blocks oversized submissions locally.
+  await page.route('**/verifications', route => route.continue({
+    postData: route.request().postData() + ' '.repeat(1024 * 1024),
+  }), { times: 1 });
   const oversized = 'x'.repeat(256 * 1024 + 1);
   await output.fill(oversized);
   assert.equal((await submit()).status(), 413);
-  await page.getByRole('alert').filter({ hasText: '256 KB' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: '1024 KiB' }).waitFor();
   assert.equal(await snapshots.countDocuments(), 0);
   assert.ok((await output.inputValue()) === oversized, 'Oversized draft must remain intact');
   await output.fill(expected);

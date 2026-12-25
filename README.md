@@ -207,14 +207,14 @@ npm run test:browser
 
 `npm test` covers the client and server without MongoDB. `npm run build` type-checks both workspaces and produces `client/dist` and `server/dist`. The browser command repeats that build. To inspect the build locally, stop the development servers, run `npm run start -w @verity/server` and, in a second terminal, `cd client && ../node_modules/.bin/vite preview`. Use the printed preview URL.
 
-| Regression suite | Tests | What it checks |
+| Regression suite | PR #20 baseline | What it checks |
 | --- | ---: | --- |
 | React | 91 | Drafts, interrupted saves, comparison views and export |
 | Server and HTTP | 87 | Evidence, verdicts, validation and API responses |
 | MongoDB | 34 | Concurrent saves, retries and immutable snapshots |
 | Chromium | 3 | End-to-end workflows, keyboard controls and narrow screens |
 
-[Verification record](docs/testing.md#clean-installation) · **215 distinct tests passed**. Coverage reruns the client and server suites, including MongoDB. [CI](.github/workflows/ci.yml) enforces an 85% minimum for statements, branches, functions and lines in each workspace. The [32 acceptance checks](docs/testing.md#phase-7-acceptance) overlap these tests and are counted separately.
+[Verification record](docs/testing.md#clean-installation) · **215 distinct tests passed at the PR #20 baseline**. See the follow-up checks in the verification record. Coverage reruns the client and server suites, including MongoDB. [CI](.github/workflows/ci.yml) enforces an 85% minimum for statements, branches, functions and lines in each workspace. The [32 acceptance checks](docs/testing.md#phase-7-acceptance) overlap these tests and are counted separately.
 
 [Coverage by workspace](docs/testing.md#coverage) · [Restart and export checks](docs/testing.md#reviewer-walkthrough)
 
@@ -223,7 +223,7 @@ See [Contributing](CONTRIBUTING.md) for the checks to run and how to sign off ea
 ## Limits and troubleshooting
 
 - **Scope.** One local user, no sign-in or access controls. Verity accepts contributor observations and runs the bundled demo only. Verification covers the recorded scenarios. Review exports for private details before sharing. There is no automatic redaction.
-- **Input.** Each JSON request is limited to 256 KiB. Use **Text** for identifiers and literal digits. JSON preserves typed values such as `false` and `null` and rejects unsafe or lossy numbers. [Input limits](docs/api.md#validation-limits)
+- **Input.** Reports and previews accept up to 256 KiB. Paired verifications accept 1 MiB. Use unique keys within each JSON object. Use **Text** for identifiers and literal digits. JSON preserves typed values such as `false` and `null` and rejects unsafe or lossy numbers. [Input limits](docs/api.md#validation-limits)
 - **Connection.** If the API port is busy, change `PORT` and restart both processes. If MongoDB is unavailable, check its address, start the service, then choose **Retry connection** and **Retry loading**. The demo preview needs only Express.
 - **Drafts.** Opening the demo and returning with **Back to workspace** preserves a form. Leaving its route, reloading or closing the tab can discard unsent edits.
 - **Interrupted save.** For **Save outcome unknown**, check history in a new tab before retrying the same inputs. For **Confirmation failed**, use **Retry confirmation** or **Confirm save** in history. Identical pending submissions can share one record. [Recovery details](docs/architecture.md#recovery)

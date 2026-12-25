@@ -105,7 +105,8 @@ POST the pair below to the report's verification endpoint. Expect a `manual` sou
 
 ## Validation limits
 
-- The parser accepts up to **256 KiB (262,144 bytes)** per JSON body. The report and the paired verification must each fit. Unknown fields in strict request objects, including client-supplied verdicts or sources, fail validation.
+- Reports and previews accept **256 KiB (262,144 bytes)**. A paired verification accepts **1 MiB (1,048,576 bytes)** for two copies of the scenarios plus observations. Both limits are inclusive. The browser checks the UTF-8 size of the serialized body before sending. Very large observed outputs may still need shortening.
+- Use unique field names within each JSON object. Repeated names, including equivalent Unicode escapes, return HTTP 400 before any write. Separate objects can reuse names. Text fields keep literal content. Unknown fields in strict request objects, including client-supplied verdicts or sources, fail validation.
 - A manual report needs a nonblank project (up to 100 characters), title (160), observed problem (8,000), 1–50 nonempty steps (2,000 each), 1–100 unique scenarios and a target among them. Optional fields are `prerequisites` (8,000) and an HTTP(S) `issueUrl`.
 - Each scenario has a nonempty ID, label and test reference, an assertion mode of `exact` or `manual`, input and expected output. Each run needs a distinct nonempty revision label (up to 200 characters), dataset, at least one step, a nonempty environment of string values and arrays of at most 100 definitions and 100 observations. Environment keys cannot have surrounding spaces.
 - Pass and fail require `actual`. A failure also needs a nonempty detail and a kind of `reported-symptom`, `assertion`, `setup` or `other`. Missing, skipped and blocked observations accept an optional nonempty `note`. Omitted observations become missing. See the [evidence schema](../server/src/evidence.ts).

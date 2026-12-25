@@ -52,3 +52,15 @@ export function reviewRows({ comparison, original, candidate }: VerificationInpu
     baseline: baseline.get(row.scenarioId), proposed: proposed.get(row.scenarioId),
   }));
 }
+
+// Compare recorded steps to the recipe separately from the run-to-run verdict.
+export function recipeAdvisory(result: VerificationInput, steps: string[]) {
+  if (result.source !== 'manual') return;
+  const differs = (actual: string[]) =>
+    actual.length !== steps.length || actual.some((step, i) => step !== steps[i]);
+  const before = differs(result.original.evidence.steps);
+  const after = differs(result.candidate.evidence.steps);
+  if (!before && !after) return;
+  const side = before && after ? 'Both runs use' : before ? 'The original uses' : 'The candidate uses';
+  return side + ' different steps from the saved recipe. Check that the intended bug was reproduced.';
+}

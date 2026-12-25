@@ -126,3 +126,16 @@ describe('snapshot Markdown', () => {
     expect(rows.join('\n')).toContain('first \\| `code`\\r\\n```\\n## Fake heading');
   });
 });
+
+it('labels recipe drift separately from the saved verdict', () => {
+  const snapshot = saved(fixture());
+  const verdict = snapshot.comparison.verdict;
+  expect(formatMarkdown(snapshot)).toContain('Both runs use different steps');
+  snapshot.original.evidence.steps = snapshot.reportSnapshot.steps;
+  expect(formatMarkdown(snapshot)).toContain('The candidate uses different steps');
+  snapshot.candidate.evidence.steps = snapshot.reportSnapshot.steps;
+  expect(formatMarkdown(snapshot)).not.toContain('Recipe note');
+  snapshot.original.evidence.steps = ['Other'];
+  expect(formatMarkdown(snapshot)).toContain('The original uses different steps');
+  expect(snapshot.comparison.verdict).toBe(verdict);
+});
