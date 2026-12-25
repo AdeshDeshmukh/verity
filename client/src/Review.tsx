@@ -1,3 +1,4 @@
+import { Dashboard, type LiveControls } from './Dashboard';
 import type { Observation, Scenario } from '../../server/src/evidence.js';
 import type { VerificationInput } from '../../server/src/report-input.js';
 import type { Verification } from './report-api';
@@ -113,15 +114,20 @@ export function Review({ verification }: { verification: Verification }) {
 export function ComparisonResults({
   result,
   scenarios,
+  controls,
 }: {
   result: VerificationInput;
   scenarios: Scenario[];
+  controls?: LiveControls;
 }) {
   const { comparison, original, candidate } = result;
   const targetId = comparison.target.scenarioId;
   const rows = reviewRows(result, scenarios);
   return (
     <>
+      {result.source === 'computed-demo' ? (
+        <Dashboard result={result} scenarios={scenarios} controls={controls} />
+      ) : (
         <section className="panel">
           <p className="verdict" role="status" data-status={comparison.verdict}>
             {verdictLabels[comparison.verdict]}
@@ -144,6 +150,8 @@ export function ComparisonResults({
             </div>
           </div>
         </section>
+      )}
+      {!controls?.baseline && (
         <section className="panel conditions">
           <details open={result.source === 'manual'}>
             <summary>Run conditions and revisions</summary>
@@ -152,7 +160,29 @@ export function ComparisonResults({
               <RunContext label="Candidate" run={candidate} />
             </div>
           </details>
+          {result.source === 'computed-demo' && (
+            <details>
+              <summary>Detailed evidence and test inputs</summary>
+              {rows.map(({ row, baseline, proposed, planned }) => (
+                <section key={row.scenarioId}>
+                  <h3>
+                    {row.scenarioId} · {row.label} · {row.scenarioId === targetId && 'Target · '}Exact value
+                  </h3>
+                  <div className="run-grid">
+                    <div>
+                      Original <ResultCell observation={row.original} scenario={baseline} planned={planned} />
+                    </div>
+                    <div>
+                      Candidate{' '}
+                      <ResultCell observation={row.candidate} scenario={proposed} planned={planned} />
+                    </div>
+                  </div>
+                </section>
+              ))}
+            </details>
+          )}
         </section>
+      )}
       {comparison.warnings.length > 0 && (
         <section className="panel callout">
           <h2>Review warnings</h2>
@@ -184,6 +214,7 @@ export function ComparisonResults({
           </ul>
         </section>
       )}
+      {!controls?.baseline && result.source === 'manual' && (
         <section className="panel" aria-labelledby="results-heading">
           <h2 id="results-heading">Scenario results</h2>
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Scenario comparison table">
@@ -223,6 +254,7 @@ export function ComparisonResults({
             </table>
           </div>
         </section>
+      )}
     </>
   );
 }

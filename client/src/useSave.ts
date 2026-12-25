@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { canonicalJson } from '../../server/src/canonical-json.js';
 import { acknowledge, type SaveKind } from './report-api';
 
@@ -59,6 +59,10 @@ export function useSave(kind: SaveKind, onSaved: (id: string) => void) {
   };
 }
 
+// The demo overlays the current form without changing the URL. Do not let
+// a background form finish saving and navigate away from an active demo.
+export const ManualSaveContext = createContext<(busy: boolean) => void>(() => {});
+
 // Keep only the current submission in memory. MongoDB can match the same
 // pending input in another tab, even when the browser cannot store a key.
 export function useManualSave(kind: SaveKind, onSaved: (id: string) => void) {
@@ -67,6 +71,13 @@ export function useManualSave(kind: SaveKind, onSaved: (id: string) => void) {
     last.current = null;
     onSaved(id);
   });
+  const setBusy = useContext(ManualSaveContext);
+  useLayoutEffect(() => {
+    if (!state.saving) return;
+    setBusy(true);
+    return () => setBusy(false);
+  }, [setBusy, state.saving]);
+
   function keyFor(body: unknown) {
     const input = canonicalJson(body);
     if (last.current?.input !== input) last.current = { input, key: crypto.randomUUID() };

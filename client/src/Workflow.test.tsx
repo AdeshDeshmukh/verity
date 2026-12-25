@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { prepareDemoPreview } from '../../server/src/report-input.js';
 import type { ManualVerificationInput, Report, Verification } from './report-api';
 
 const reportId = '123456789012345678901234';
@@ -115,6 +116,39 @@ describe('report workflow', () => {
     expect(screen.getByLabelText<HTMLSelectElement>('Target scenario').value).toBe('S2');
     expect(screen.queryByRole('button', { name: 'Remove S2' })).toBeNull();
   });
+
+  it.each([['report', true], ['evidence', true], ['report', false], ['evidence', false]] as const)(
+    'keeps the manual %s draft and confirmation state through demo reset (online %s)', async (kind, online) => {
+      setPath(kind === 'report' ? '/new' : `/reports/${reportId}`);
+      const fetch = mockApi((path, init) => {
+        if (path !== '/api/demo/run') return Response.json({ report, verifications: [] });
+        return online ? Response.json(prepareDemoPreview(JSON.parse(String(init?.body))))
+          : Response.json({ message: 'Preview offline' }, { status: 503 });
+      });
+      render(<App />);
+      if (kind === 'report') fillReport();
+      else {
+        await fillVerification();
+        const candidate = within(screen.getByRole('group', { name: 'Candidate evidence' }));
+        fill(candidate.getByLabelText('Revision'), 'changed');
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Explore demo' }));
+      await screen.findByText(online ? 'Regression detected' : 'Preview offline');
+      fireEvent.click(screen.getByRole('button', { name: 'Reset demo' }));
+      await screen.findByText(online ? 'Regression detected' : 'Preview offline');
+      fireEvent.click(screen.getByRole('button', { name: 'Back to workspace' }));
+      if (kind === 'report') {
+        expect(screen.getByLabelText<HTMLInputElement>('Report title').value).toBe(report.title);
+        expect(screen.getByLabelText<HTMLInputElement>('Expected output').value).toBe('true');
+      } else {
+        const candidate = within(screen.getByRole('group', { name: 'Candidate evidence' }));
+        expect(candidate.getByLabelText<HTMLInputElement>('Actual output').value).toBe('true');
+        expect(candidate.getByRole('button', { name: 'Confirm result for S1' })).toBeTruthy();
+        expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save verification' }).disabled).toBe(true);
+      }
+      expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path]) => path))
+        .toEqual(['/api/demo/run', '/api/demo/run']);
+    });
 
   it('opens the report list, creates a report, saves evidence and reopens the same review after reload', async () => {
     setPath('/');
@@ -312,9 +346,11 @@ describe('report workflow', () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
     fireEvent.click(screen.getByRole('button', { name: 'Create report' }));
     expect(timeout).toHaveBeenCalledWith(5000);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Explore demo' }).disabled).toBe(true);
     deadline.abort(new DOMException('Elapsed', 'TimeoutError'));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Save outcome unknown');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Explore demo' }).disabled).toBe(false);
     const link = within(alert).getByRole('link');
     expect(link.getAttribute('href')).toBe('#/');
     expect(link.getAttribute('target')).toBe('_blank');

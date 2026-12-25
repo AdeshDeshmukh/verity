@@ -1,6 +1,7 @@
 import express from 'express';
 import { reviveEvidenceValue } from './evidence-value.js';
 import { databaseUnavailable, handleError } from './http-errors.js';
+import { prepareDemoPreview } from './report-input.js';
 import { createReportRouter } from './report-routes.js';
 import type { ReportStore } from './report-store.js';
 
@@ -19,6 +20,9 @@ export function createApp(database: { ping(): Promise<void> }, store?: ReportSto
   });
 
   app.use('/api', express.json({ limit: '256kb', reviver: reviveEvidenceValue }));
+  app.post('/api/demo/run', (request, response) => {
+    response.json(prepareDemoPreview(request.body));
+  });
   if (store) app.use('/api', createReportRouter(store));
 
   app.use((_request, response) => {

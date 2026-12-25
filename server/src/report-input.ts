@@ -47,6 +47,7 @@ export type ReportInput = ReturnType<typeof prepareReport>;
 
 const revisionRun = z.strictObject({ revision: text.max(200), evidence: runEvidenceSchema });
 const candidateVariant = z.enum(['incomplete', 'correct']);
+const demoPreview = z.strictObject({ endDate: z.iso.date(), candidateVariant });
 const verificationInput = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('manual'), original: revisionRun, candidate: revisionRun }),
   z.strictObject({ mode: z.literal('demo'), candidateVariant }),
@@ -85,3 +86,13 @@ export function prepareVerification(report: ReportInput, request: ReturnType<typ
 }
 
 export type VerificationInput = ReturnType<typeof prepareVerification>;
+
+export function prepareDemoPreview(input: unknown) {
+  const { endDate, candidateVariant } = demoPreview.parse(input);
+  const report = prepareReport({ mode: 'demo', endDate });
+  const result = prepareVerification(report, { mode: 'demo', candidateVariant });
+  return { plan: { targetId: report.targetId, scenarios: report.scenarios }, ...result };
+}
+
+export type DemoParameters = z.infer<typeof demoPreview>;
+export type DemoPreview = ReturnType<typeof prepareDemoPreview>;
