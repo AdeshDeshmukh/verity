@@ -396,6 +396,24 @@ it('resumes a partial save using the acknowledged report only for its own date',
   ]);
 });
 
+it('links chart selection, filtered rows and the evidence inspector without changing the verdict', async () => {
+  const fetch = explore((_, body) => Response.json(prepareDemoPreview(body)));
+  const inspector = within(await screen.findByRole('complementary', { name: 'Scenario inspector' }));
+  expect(inspector.getByText('S5 · Regression')).toBeTruthy();
+  fireEvent.click(button('Changes only'));
+  expect(screen.getAllByRole('row')).toHaveLength(3);
+  fireEvent.click(button('Original, S4, fail'));
+  expect(button('Candidate, S4, pass').getAttribute('aria-pressed')).toBe('true');
+  expect(inspector.getByText('S4 · Resolved')).toBeTruthy();
+  fireEvent.click(button('Candidate, S2, pass'));
+  expect(screen.getAllByRole('row')).toHaveLength(6);
+  expect(inspector.getByText('S2 · Preserved')).toBeTruthy();
+  fireEvent.click(screen.getByRole('row', { name: /S5/ }));
+  expect(inspector.getByText('S5 · Regression')).toBeTruthy();
+  expect(inspector.getByText('Regression detected')).toBeTruthy();
+  expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1);
+});
+
 it('keeps the baseline view after a preview retry and respects reduced motion', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   let attempt = 0;
