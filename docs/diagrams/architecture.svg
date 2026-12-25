@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="906" height="448" viewBox="0 0 906 448" role="img" aria-labelledby="title desc">
+  <title id="title">Verity architecture and request paths</title>
+  <desc id="desc">React sends HTTP requests to Express. Express validates inputs and compares scenarios. A demo preview runs in memory. Saving a verification writes a snapshot to MongoDB. Reopening reads the snapshot for review or Markdown export.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #1b1834 }
+    .name { font-size: 26px; font-weight: 700; letter-spacing: -.6px }
+    .note { font-size: 17px; fill: #504e6c }
+    .line { stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; fill: none }
+    .wire { stroke: #6557c9; stroke-width: 2.2 }
+    .label { font-size: 18px; font-weight: 650 }
+    .step { font-size: 18px; fill: #35334e }
+  </style>
+  <defs>
+    <path id="arrow" d="M0 0h32m-7-7 7 7-7 7" class="line wire"/>
+    <path id="both" d="M0 0h86M7-7 0 0l7 7m72-14 7 7-7 7" class="line wire"/>
+  </defs>
+  <rect x="1" y="1" width="904" height="446" rx="24" fill="#f5f5ff" stroke="#d8d7ed"/>
+  <g text-anchor="middle">
+    <rect x="24" y="24" width="208" height="158" rx="17" fill="#fff" stroke="#d6d4ec"/>
+    <g class="line" stroke="#4934d5" transform="translate(128 68)">
+      <rect x="-21" y="-16" width="42" height="32" rx="5"/>
+      <path d="M-21-6h42m-35-5h.5m5.5 0h.5M-13 1h9v8h-9zm16 0h10M3 8h7"/>
+    </g>
+    <text x="128" y="120" class="name">React</text>
+    <text x="128" y="151" class="note">Drafts and review</text>
+    <text x="288" y="87" class="note">HTTP</text>
+    <use href="#both" x="245" y="106"/>
+    <rect x="344" y="24" width="218" height="158" rx="17" fill="#4532dc"/>
+    <g class="line" stroke="#d9fa65" transform="translate(453 68)">
+      <rect x="-20" y="-17" width="40" height="14" rx="4"/>
+      <rect x="-20" y="3" width="40" height="14" rx="4"/>
+      <path d="M-13-10h.5m6 0h.5M5-10h8M-13 10h.5m6 0h.5M5 10h8"/>
+    </g>
+    <text x="453" y="120" class="name" style="fill:white">Express</text>
+    <text x="453" y="151" class="note" style="fill:white">Validate and compare</text>
+    <text x="618" y="87" class="note">Read/write</text>
+    <use href="#both" x="575" y="106"/>
+    <rect x="674" y="24" width="208" height="158" rx="17" fill="#fff" stroke="#d6d4ec"/>
+    <g class="line" stroke="#4934d5" transform="translate(778 68)">
+      <ellipse cy="-12" rx="18" ry="7"/>
+      <path d="M-18-12v24a18 7 0 0 0 36 0v-24M-18 0a18 7 0 0 0 36 0"/>
+    </g>
+    <text x="778" y="120" class="name">MongoDB</text>
+    <text x="778" y="151" class="note">Reports and snapshots</text>
+  </g>
+
+  <!-- The three paths are alternatives. Only the first two run the comparator. -->
+  <rect x="24" y="204" width="858" height="220" rx="17" fill="#fff" stroke="#d6d4ec"/>
+  <path d="M46 277h814M46 351h814" stroke="#e4e3f2"/>
+  <g class="line" stroke="#4532dc" transform="translate(59 241)">
+    <path d="M-13 0Q0-18 13 0Q0 18-13 0Z"/><circle r="3.5"/>
+    <path d="M-9 85V66q0-3 3-3H6q3 0 3 3v19L0 79Z"/>
+    <path d="M-10 147a10 10 0 1 1 2 7m-3-14v7h7m4-5v6l4 2"/>
+  </g>
+  <g class="label">
+    <text x="86" y="247">Preview</text>
+    <text x="86" y="321">Save</text>
+    <text x="86" y="395">Reopen</text>
+  </g>
+  <g class="step">
+    <text x="210" y="247">Run UTC demo</text>
+    <text x="210" y="321">Load report</text>
+    <text x="210" y="395">Look up ID</text>
+    <text x="425" y="247">Compare scenarios</text>
+    <text x="425" y="321">Compare scenarios</text>
+    <text x="425" y="395">Read snapshot</text>
+    <text x="651" y="247" style="fill:#4532dc;font-weight:600">In-memory verdict</text>
+    <text x="651" y="321">Store snapshot</text>
+    <text x="651" y="395">Review or Markdown</text>
+  </g>
+  <use href="#arrow" x="369" y="241"/><use href="#arrow" x="595" y="241"/>
+  <use href="#arrow" x="369" y="315"/><use href="#arrow" x="595" y="315"/>
+  <use href="#arrow" x="369" y="389"/><use href="#arrow" x="595" y="389"/>
+</svg>

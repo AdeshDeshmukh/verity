@@ -1,6 +1,6 @@
 # Walk through Verity
 
-[Back to Verity](../README.md) · [Watch the 53-second demo](verity-demo.mp4)
+[Back to Verity](../README.md) · [Watch the narrated demo · 1:02](verity-demo.mp4) · [Transcript](verity-demo.md) · [Captions](verity-demo.en.srt)
 
 [Run locally](../README.md#run-locally) · [Read the exported report](example-verification.md) · [How the verdict works](architecture.md)
 
