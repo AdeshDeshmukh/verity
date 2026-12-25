@@ -157,3 +157,23 @@ export async function previewDemo(body: DemoParameters, signal: AbortSignal) {
   }
   return result;
 }
+
+export async function getMarkdown(id: string, signal: AbortSignal) {
+  const path = '/api/verifications/' + encodeURIComponent(id) + '/markdown';
+  const deadline = AbortSignal.timeout(5000);
+  try {
+    const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.any([signal, deadline]) });
+    if (response.status === 404) throw new Error('This saved verification could not be found.');
+    if (response.status !== 200) throw new Error('Could not load the Markdown export.');
+    const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+    if (type !== 'text/markdown' || response.headers.get('Content-Location') !== path) {
+      throw new Error('The export did not match this verification.');
+    }
+    const text = await response.text();
+    if (!text.trim()) throw new Error('The Markdown export was empty.');
+    return text;
+  } catch (error) {
+    if (deadline.aborted && !signal.aborted) throw new Error('The Markdown export timed out.', { cause: error });
+    throw error;
+  }
+}

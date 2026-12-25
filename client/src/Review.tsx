@@ -11,6 +11,7 @@ import {
   statusLabels,
   verdictLabels,
 } from '../../server/src/review.js';
+import { MarkdownExport } from './MarkdownExport';
 
 function ResultCell({
   observation,
@@ -105,6 +106,7 @@ export function Review({ verification }: { verification: Verification }) {
         <p className="muted">
           {reportSnapshot.project} · {sourceLabel(verification)}
         </p>
+        <MarkdownExport key={verification.id} id={verification.id} />
       </section>
       <ComparisonResults result={verification} scenarios={reportSnapshot.scenarios} />
     </>

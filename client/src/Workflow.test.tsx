@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -760,5 +761,140 @@ describe('report workflow', () => {
     expect(candidateCell.textContent).toContain('ExpectednullActualtrue');
     expect(outcomeCell.textContent).toBe('Inconclusive');
     expect(screen.getByText('Needs review')).toBeTruthy();
+  });
+});
+
+describe('Markdown on a saved verification', () => {
+  const path = '/api/verifications/' + verificationId + '/markdown';
+  const text = '## Dates\n\n**Regression detected**\n\n| `S5` | `a\\|b` |\n';
+  const reply = (location = path) => new Response(text, {
+    headers: { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Location': location },
+  });
+
+  function open(load: () => Response | Promise<Response>) {
+    setPath('/verifications/' + verificationId);
+    const fetch = mockApi((url) => url === path ? load() : Response.json({ verification: saved }));
+    render(<App />);
+    return fetch;
+  }
+
+  it('shows exactly the selectable server text and copies it without a second fetch', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const fetch = open(() => reply());
+    const toggle = await screen.findByRole('button', { name: 'Export Markdown' });
+    expect(fetch.mock.calls.some(([url]) => url === path)).toBe(false);
+    fireEvent.click(toggle);
+    const preview = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Markdown preview' });
+    expect(preview.readOnly).toBe(true);
+    expect(preview.value).toBe(text);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Markdown' }));
+    await screen.findByText('Markdown copied.');
+    expect(writeText).toHaveBeenCalledWith(preview.value);
+    expect(fetch.mock.calls.filter(([url]) => url === path)).toHaveLength(1);
+  });
+
+  it.each(['denied', 'unavailable'])('selects the preview for manual copying if clipboard access is %s', async (state) => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    vi.stubGlobal('navigator', state === 'denied' ? { clipboard: { writeText } } : {});
+    open(() => reply());
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Markdown' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy Markdown' }));
+    await screen.findByText(/copy the selected text/i);
+    const preview = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Markdown preview' });
+    expect(document.activeElement).toBe(preview);
+    expect(preview.selectionStart).toBe(0);
+    expect(preview.selectionEnd).toBe(text.length);
+    expect(screen.queryByText('Markdown copied.')).toBeNull();
+  });
+
+  it.each(['wrong snapshot', 'HTML', 'missing', 'offline'])('keeps the review and retries on %s', async (problem) => {
+    let first = true;
+    open(() => {
+      if (!first) return reply();
+      first = false;
+      if (problem === 'wrong snapshot') return reply('/api/verifications/' + reportId + '/markdown');
+      if (problem === 'missing') return Response.json({ message: 'Not found' }, { status: 404 });
+      if (problem === 'offline') throw new TypeError('offline');
+      return new Response('<html>no export</html>', { headers: { 'Content-Type': 'text/html', 'Content-Location': path } });
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Markdown' }));
+    await screen.findByRole('alert');
+    expect(screen.getByText('Regression detected')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy Markdown' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry export' }));
+    expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Markdown preview' })).value).toBe(text);
+  });
+
+  it('cancels an export on navigation and never displays it under another snapshot', async () => {
+    let finish!: (reply: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    const otherId = 'fedcba987654321098765433';
+    setPath('/verifications/' + verificationId);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const otherPath = '/api/verifications/' + otherId + '/markdown';
+    const fetch = mockApi((url) => {
+      if (url === path) return pending;
+      if (url === otherPath) return new Response('Snapshot B', {
+        headers: { 'Content-Type': 'text/markdown', 'Content-Location': otherPath },
+      });
+      return Response.json({ verification: { ...saved, id: url.split('/').at(-1) } });
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Markdown' }));
+    await act(async () => {
+      setPath('/verifications/' + otherId);
+      window.dispatchEvent(new Event('hashchange'));
+    });
+    await screen.findByRole('button', { name: 'Export Markdown' });
+    expect(fetch.mock.calls.find(([url]) => url === path)?.[1]?.signal?.aborted).toBe(true);
+    expect(screen.queryByRole('textbox', { name: 'Markdown preview' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Export Markdown' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy Markdown' }));
+    await screen.findByText('Markdown copied.');
+    await act(async () => finish(reply()));
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Markdown preview' }).value).toBe('Snapshot B');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Markdown' }));
+    await screen.findByText('Markdown copied.');
+    expect(writeText.mock.calls).toEqual([['Snapshot B'], ['Snapshot B']]);
+  });
+
+  it('wraps long project identifiers and preserves literal spacing in the review', async () => {
+    // jsdom checks the applied styles. The width check runs in a real browser.
+    const styles = document.createElement('style');
+    styles.textContent = readFileSync(import.meta.dirname + '/styles.css', 'utf8');
+    document.head.append(styles);
+    try {
+      const data = structuredClone(saved) as Verification;
+      data.reportSnapshot.project = 'P'.repeat(98);
+      data.original.evidence.scenarios = structuredClone(data.original.evidence.scenarios);
+      data.original.evidence.scenarios[1].expected = 'two  spaces';
+      setPath('/verifications/' + verificationId);
+      mockApi(() => Response.json({ verification: data }));
+      render(<App />);
+      const title = await screen.findByRole('heading', { name: report.title });
+      const expected = screen.getByText('"two  spaces"', { normalizer: (text) => text });
+      expect(getComputedStyle(title.closest('.panel')!).overflowWrap).toBe('anywhere');
+      expect(getComputedStyle(expected).whiteSpace).toBe('pre-wrap');
+    } finally {
+      styles.remove();
+    }
+  });
+
+  it('keeps a planned expectation separate from a missing definition in the review table', async () => {
+    setPath('/verifications/' + verificationId);
+    const data = structuredClone(saved) as Verification;
+    data.candidate.evidence.scenarios = data.candidate.evidence.scenarios.slice(0, 1);
+    data.candidate.evidence.observations.pop();
+    const row = data.comparison.rows[0];
+    row.candidate = { scenarioId: 'S2', status: 'missing' };
+    row.outcome = data.comparison.verdict = 'inconclusive';
+    mockApi(() => Response.json({ verification: data }));
+    render(<App />);
+    const second = await screen.findByRole('row', { name: /S2 · Next midnight/ });
+    const [original, candidate] = within(second).getAllByRole('cell');
+    expect(original.textContent).toContain('ExpectedfalseActualfalse');
+    expect(candidate.textContent).toContain('ExpectedNot recordedActualNot recordedPlanned expectedfalse');
   });
 });
