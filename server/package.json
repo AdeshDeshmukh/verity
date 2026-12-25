@@ -9,7 +9,8 @@
     "start": "node --env-file-if-exists=../.env dist/index.js",
     "build": "tsc",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
-    "test:integration": "node --env-file-if-exists=../.env ../node_modules/vitest/vitest.mjs run .integration.test.ts"
+    "test:integration": "node --env-file-if-exists=../.env ../node_modules/vitest/vitest.mjs run .integration.test.ts",
+    "test:coverage": "node --env-file-if-exists=../.env ../node_modules/vitest/vitest.mjs run --coverage --coverage.include=\"src/**/*.ts\" --coverage.reporter=text --coverage.reporter=json-summary"
   },
   "dependencies": {
     "express": "^5.1.0",

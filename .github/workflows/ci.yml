@@ -46,5 +46,54 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run typecheck:tests
       - run: npm run build
       - run: npm test
+      - name: Check UTC boundaries in Los Angeles and Kolkata
+        run: |
+          TZ=America/Los_Angeles npm test -w @verity/server -- test/demo.test.ts test/demo-preview.test.ts
+          TZ=Asia/Kolkata npm test -w @verity/server -- test/demo.test.ts test/demo-preview.test.ts
+
+  acceptance:
+    name: MongoDB, coverage and Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:8.2.1
+        ports:
+          - 27017/tcp
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Set the isolated database address
+        run: echo "MONGODB_TEST_URI=mongodb://127.0.0.1:${{ job.services.mongo.ports[27017] }}/verity_test" >> "$GITHUB_ENV"
+      - name: Run client and server coverage including MongoDB integration
+        run: npm run test:coverage
+      - name: Summarize coverage
+        run: |
+          node <<'NODE' >> "$GITHUB_STEP_SUMMARY"
+          const fs = require('node:fs');
+          console.log('| Workspace | Lines | Branches | Functions | Statements |');
+          console.log('| --- | ---: | ---: | ---: | ---: |');
+          for (const workspace of ['client', 'server']) {
+            const file = workspace + '/coverage/coverage-summary.json';
+            const { total } = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const values = ['lines', 'branches', 'functions', 'statements'].map(key => total[key].pct + '%');
+            console.log('| ' + [workspace, ...values].join(' | ') + ' |');
+          }
+          NODE
+      - name: Install Chromium for the locked Playwright version
+        run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - run: npm run test:browser
