@@ -5,6 +5,7 @@ import { ComparisonInputError } from './compare.js';
 import { DatabaseUnavailableError } from './db.js';
 import { EvidenceValueError } from './evidence-value.js';
 import { RecordNotFoundError } from './report-routes.js';
+import { IdempotencyConflict } from './report-store.js';
 
 export const databaseUnavailable = {
   code: 'DATABASE_UNAVAILABLE',
@@ -24,6 +25,8 @@ export const handleError: ErrorRequestHandler = (error: unknown, _request, respo
     });
   } else if (error instanceof ComparisonInputError || error instanceof EvidenceValueError) {
     response.status(400).json({ code: 'INVALID_INPUT', message: error.message });
+  } else if (error instanceof IdempotencyConflict) {
+    response.status(409).json({ code: 'IDEMPOTENCY_CONFLICT', message: error.message });
   } else if (error instanceof RecordNotFoundError) {
     response.status(404).json({ code: 'NOT_FOUND', message: error.message });
   } else if (error instanceof DatabaseUnavailableError || error instanceof mongo.MongoNetworkError ||

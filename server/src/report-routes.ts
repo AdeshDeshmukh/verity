@@ -1,5 +1,6 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { mongo } from 'mongoose';
+import { z } from 'zod';
 import { ComparisonInputError } from './compare.js';
 import { parseVerification, prepareReport, prepareVerification } from './report-input.js';
 import type { ReportStore } from './report-store.js';
@@ -13,12 +14,25 @@ function parseId(id: string | string[]) {
   return new mongo.ObjectId(id);
 }
 
+function saveOptions(request: Request) {
+  const key = request.get('Idempotency-Key');
+  const recovery = request.get('Verity-Recovery');
+  if (key === undefined && recovery === undefined) return undefined;
+  if (!key || !z.uuidv4().safeParse(key).success) {
+    throw new ComparisonInputError('Idempotency-Key must be a UUID v4.');
+  }
+  if (recovery !== undefined && recovery !== 'pending') {
+    throw new ComparisonInputError('Verity-Recovery must be pending.');
+  }
+  return { key: key.toLowerCase(), recover: recovery === 'pending' };
+}
+
 export function createReportRouter(store: ReportStore) {
   const router = Router();
 
   router.post('/reports', async (request, response) => {
     const input = prepareReport(request.body);
-    const report = await store.createReport(input);
+    const report = await store.createReport(input, saveOptions(request));
     response.location(`/api/reports/${report.id}`).status(201).json({ report });
   });
 
@@ -36,9 +50,10 @@ export function createReportRouter(store: ReportStore) {
   router.post('/reports/:id/verifications', async (request, response) => {
     const id = parseId(request.params.id);
     const payload = parseVerification(request.body);
+    const options = saveOptions(request);
     const report = await store.findReport(id);
     if (!report) throw new RecordNotFoundError('Report not found.');
-    const verification = await store.createVerification(report, prepareVerification(report, payload));
+    const verification = await store.createVerification(report, prepareVerification(report, payload), options);
     response.location(`/api/verifications/${verification.id}`).status(201).json({ verification });
   });
 
@@ -47,6 +62,15 @@ export function createReportRouter(store: ReportStore) {
     if (!verification) throw new RecordNotFoundError('Verification not found.');
     response.json({ verification });
   });
+
+  for (const kind of ['reports', 'verifications'] as const) {
+    router.put('/' + kind + '/:id/acknowledgement', async (request, response) => {
+      if (!await store.acknowledge(kind, parseId(request.params.id))) {
+        throw new RecordNotFoundError('Save not found.');
+      }
+      response.sendStatus(204);
+    });
+  }
 
   return router;
 }

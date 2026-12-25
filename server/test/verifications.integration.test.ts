@@ -50,6 +50,258 @@ describe('reports and saved snapshots with MongoDB', () => {
     }
   });
 
+  it('replays both committed writes across a lost reply and a fresh connection', async () => {
+    const reportKey = randomUUID();
+    const snapshotKey = randomUUID();
+    const report = () => session.api.post(reportsPath).set('Idempotency-Key', reportKey)
+      .send({ mode: 'demo', endDate }).expect(201);
+    const created = await report();
+    await session.database.close();
+    session = connect(uri, dbName);
+    const retry = await report();
+    expect(retry.body).toEqual(created.body);
+    expect(retry.headers.location).toBe(created.headers.location);
+    const snapshot = () => session.api.post(`${retry.headers.location}/verifications`)
+      .set('Idempotency-Key', snapshotKey).send({ mode: 'demo', candidateVariant: 'incomplete' }).expect(201);
+    const saved = await snapshot();
+    await session.database.close();
+    session = connect(uri, dbName);
+    const replay = await snapshot();
+    expect(replay.body).toEqual(saved.body);
+    expect(replay.headers.location).toBe(saved.headers.location);
+    const read = await session.api.get(saved.headers.location).expect(200);
+    expect(read.body).toEqual(saved.body);
+    expect(JSON.stringify(read.body)).not.toContain(reportKey);
+    expect(JSON.stringify(read.body)).not.toContain(snapshotKey);
+    const db = await session.database.getDb();
+    expect(await db.collection('reports').countDocuments()).toBe(1);
+    expect(await db.collection('verifications').countDocuments()).toBe(1);
+  });
+
+  it('allows only one insert for concurrent retries and keeps intentional saves distinct', async () => {
+    const key = randomUUID();
+    const reports = await Promise.all(Array.from({ length: 6 }, () =>
+      session.api.post(reportsPath).set('Idempotency-Key', key).send({ mode: 'demo', endDate }).expect(201)));
+    expect(new Set(reports.map((response) => response.body.report.id)).size).toBe(1);
+    const path = `${reports[0].headers.location}/verifications`;
+    const save = (token: string) => session.api.post(path).set('Idempotency-Key', token)
+      .send({ mode: 'demo', candidateVariant: 'correct' }).expect(201);
+    const results = await Promise.all(Array.from({ length: 6 }, () => save(key)));
+    expect(new Set(results.map((response) => response.body.verification.id)).size).toBe(1);
+    const fresh = await save(randomUUID());
+    expect(fresh.body.verification.id).not.toBe(results[0].body.verification.id);
+    const db = await session.database.getDb();
+    expect(await db.collection('reports').countDocuments()).toBe(1);
+    expect(await db.collection('verifications').countDocuments()).toBe(2);
+  });
+
+  it('rejects changed dates and variants under one key and scopes snapshots to the parent report', async () => {
+    const key = randomUUID();
+    const create = (date: string) => session.api.post(reportsPath).set('Idempotency-Key', key)
+      .send({ mode: 'demo', endDate: date });
+    const first = await create(endDate).expect(201);
+    await create('2026-10-01').expect(409);
+    const second = await session.api.post(reportsPath).send({ mode: 'demo', endDate }).expect(201);
+    const save = (path: string, candidateVariant: string) => session.api.post(`${path}/verifications`)
+      .set('Idempotency-Key', key).send({ mode: 'demo', candidateVariant });
+    const original = await save(first.headers.location, 'incomplete').expect(201);
+    await save(first.headers.location, 'correct').expect(409);
+    await save(first.headers.location, 'incomplete').expect(201, original.body);
+    const other = await save(second.headers.location, 'correct').expect(201);
+    expect(other.body.verification.reportId).toBe(second.body.report.id);
+    const db = await session.database.getDb();
+    expect(await db.collection('reports').countDocuments()).toBe(2);
+    expect(await db.collection('verifications').countDocuments()).toBe(2);
+  });
+
+  it('deduplicates concurrent keyed manual writes and rejects changed inputs, even after reconnect', async () => {
+    const key = randomUUID();
+    const submit = (url: string, body: object) => session.api.post(url).set('Idempotency-Key', key).send(body);
+    const reports = await Promise.all(Array.from({ length: 5 }, () => submit(reportsPath, manualReport()).expect(201)));
+    expect(new Set(reports.map((r) => r.headers.location)).size).toBe(1);
+    await submit(reportsPath, { ...manualReport(), title: 'Different' }).expect(409);
+    const path = reports[0].headers.location + '/verifications';
+    const saves = await Promise.all(Array.from({ length: 5 }, () => submit(path, manualVerification()).expect(201)));
+    expect(new Set(saves.map((r) => r.headers.location)).size).toBe(1);
+    await session.database.close();
+    session = connect(uri, dbName);
+    await submit(reportsPath, { ...manualReport(), prerequisites: '' }).expect(201, reports[0].body);
+    await submit(path, manualVerification()).expect(201, saves[0].body);
+    const changed = manualVerification();
+    changed.candidate.evidence.dataset = 'other';
+    await submit(path, changed).expect(409);
+    await submit(path, { mode: 'demo', candidateVariant: 'correct' }).expect(400);
+    const db = await session.database.getDb();
+    expect(await db.collection('reports').countDocuments()).toBe(1);
+    expect(await db.collection('verifications').countDocuments()).toBe(1);
+  });
+
+  it.each(['manual', 'demo'])('recovers %s writes without a browser key, preserves aliases and allows new intent', async (mode) => {
+    const submit = (url: string, body: object, key: string = randomUUID()) => session.api.post(url)
+      .set('Idempotency-Key', key).set('Verity-Recovery', 'pending').send(body);
+    const input = mode === 'manual' ? manualReport() : { mode, endDate };
+    const evidence = mode === 'manual' ? manualVerification() : { mode, candidateVariant: 'correct' };
+    const created = await submit(reportsPath, input).expect(201);
+    const url = created.headers.location;
+    await session.database.close();
+    session = connect(uri, dbName);
+    const reportKey = randomUUID();
+    await submit(reportsPath, input, reportKey).expect(201, created.body);
+    if (mode === 'manual') {
+      await session.api.put(url + '/acknowledgement').expect(204);
+      const fresh = await submit(reportsPath, input).expect(201);
+      expect(fresh.headers.location).not.toBe(url);
+      await submit(reportsPath, input, reportKey).expect(201, created.body);
+    }
+    const path = url + '/verifications';
+    const saved = await submit(path, evidence).expect(201);
+    await session.database.close();
+    session = connect(uri, dbName);
+    const keys = Array.from({ length: 4 }, () => randomUUID());
+    await Promise.all(keys.map((key) => submit(path, evidence, key).expect(201, saved.body)));
+    const pending = await session.api.get(url).expect(200);
+    expect(pending.body.verifications).toHaveLength(1);
+    expect(pending.body.verifications[0].pending).toBe(true);
+    expect(JSON.stringify(saved.body)).not.toMatch(/recoveryKey|idempotencyKey/);
+    const acknowledgement = saved.headers.location + '/acknowledgement';
+    await session.api.put(acknowledgement).expect(204);
+    await session.api.put(acknowledgement).expect(204);
+    await session.api.get(saved.headers.location).expect(200, saved.body);
+    const next = await submit(path, evidence).expect(201);
+    expect(next.headers.location).not.toBe(saved.headers.location);
+    await submit(path, evidence, keys[0]).expect(201, saved.body);
+    const other = mode === 'manual' ? { ...manualVerification(), candidate: { ...manualVerification().candidate, revision: 'edit' } }
+      : { mode, candidateVariant: 'incomplete' };
+    await submit(path, other, keys[0]).expect(409);
+    await submit(path, other).expect(201);
+    expect((await session.api.get(url)).body.verifications).toHaveLength(3);
+  });
+
+  it.each([
+    ['reports', false], ['reports', true], ['verifications', false], ['verifications', true],
+  ] as const)('binds a retry to the first %s save before confirmation (later copy %s)', async (kind, laterCopy) => {
+    const reports = kind === 'reports';
+    const path = reports ? reportsPath :
+      (await session.api.post(reportsPath).send(manualReport()).expect(201)).headers.location + '/verifications';
+    const input = reports ? manualReport() : manualVerification();
+    const send = (api: typeof session.api, key = randomUUID()) => api.post(path)
+      .set('Idempotency-Key', key).set('Verity-Recovery', 'pending').send(input);
+    const first = await send(session.api).expect(201);
+    const retryKey = randomUUID();
+    const db = await session.database.getDb();
+
+    // Hold only the retry's first database write reply (including duplicate errors).
+    // The original API can acknowledge and start a new save in this interval.
+    const collection = db.collection(kind);
+    let intercepted = false;
+    const delayed = new Proxy(collection, {
+      get(target, prop) {
+        const method = Reflect.get(target, prop);
+        if (prop !== 'insertOne' && prop !== 'findOneAndUpdate') return method;
+        return async (...args: unknown[]) => {
+          try {
+            return await method.apply(target, args);
+          } finally {
+            if (!intercepted) {
+              intercepted = true;
+              await session.api.put(first.headers.location + '/acknowledgement').expect(204);
+              if (laterCopy) {
+                const next = await send(session.api).expect(201);
+                expect(next.headers.location).not.toBe(first.headers.location);
+              }
+            }
+          }
+        };
+      },
+    });
+    const paused = new Proxy(db, {
+      get(target, prop) {
+        if (prop === 'collection') return (name: string) => name === kind ? delayed : target.collection(name);
+        return Reflect.get(target, prop);
+      },
+    });
+    const retryApi = request(createApp(session.database, createReportStore(async () => paused)));
+    const recovered = await send(retryApi, retryKey);
+    expect(intercepted).toBe(true);
+    expect(recovered.status).toBe(201);
+    expect(recovered.body).toEqual(first.body);
+    await send(session.api, retryKey).expect(201, first.body);
+    expect(await collection.countDocuments()).toBe(laterCopy ? 2 : 1);
+  });
+
+  it.each(['manual', 'demo'])('coalesces simultaneous first writes with independent keys for %s', async (mode) => {
+    const send = (path: string, input: object) => Promise.all(Array.from({ length: 12 }, () =>
+      session.api.post(path).set('Idempotency-Key', randomUUID()).set('Verity-Recovery', 'pending')
+        .send(input).expect(201)));
+    const reports = await send(reportsPath, mode === 'manual' ? manualReport() : { mode, endDate });
+    expect(new Set(reports.map((r) => r.headers.location)).size).toBe(1);
+    const results = await send(reports[0].headers.location + '/verifications',
+      mode === 'manual' ? manualVerification() : { mode, candidateVariant: 'incomplete' });
+    expect(new Set(results.map((r) => r.headers.location)).size).toBe(1);
+    const db = await session.database.getDb();
+    expect(await db.collection('reports').countDocuments()).toBe(1);
+    expect(await db.collection('verifications').countDocuments()).toBe(1);
+  });
+
+  it('rejects recovery without a valid key, unsupported options and invalid acknowledgements', async () => {
+    await session.api.post(reportsPath).set('Verity-Recovery', 'pending').send(manualReport()).expect(400);
+    await session.api.post(reportsPath).set('Verity-Recovery', 'unknown')
+      .set('Idempotency-Key', randomUUID()).send(manualReport()).expect(400);
+    await session.api.put(reportsPath + '/bad/acknowledgement').expect(400);
+    await session.api.put('/api/verifications/123456789012345678901234/acknowledgement').expect(404);
+    expect((await session.api.get(reportsPath)).body.reports).toEqual([]);
+  });
+
+  it('replays legacy scalar keys and keeps a pending recovery scoped to the correct report', async () => {
+    const db = await session.database.getDb();
+    const oldKey = randomUUID();
+    const first = await session.api.post(reportsPath).send({ mode: 'demo', endDate }).expect(201);
+    await db.collection('reports').updateOne({}, { $set: { idempotencyKey: oldKey } });
+    await session.api.post(reportsPath).set('Idempotency-Key', oldKey)
+      .send({ mode: 'demo', endDate }).expect(201, first.body);
+    const second = await session.api.post(reportsPath).send({ mode: 'demo', endDate }).expect(201);
+    const submit = (path: string) => session.api.post(path + '/verifications')
+      .set('Idempotency-Key', randomUUID()).set('Verity-Recovery', 'pending').send(manualVerification()).expect(201);
+    const a = await submit(first.headers.location);
+    const b = await submit(second.headers.location);
+    expect(a.body.verification.id).not.toBe(b.body.verification.id);
+    expect((await submit(first.headers.location)).body).toEqual(a.body);
+    expect((await submit(second.headers.location)).body).toEqual(b.body);
+    expect(await db.collection('verifications').countDocuments()).toBe(2);
+  });
+
+  it('matches reordered object fields but preserves typed values and array order during recovery', async () => {
+    const submit = (input: unknown) => {
+      const draft = manualReport();
+      return session.api.post(reportsPath).set('Verity-Recovery', 'pending').set('Idempotency-Key', randomUUID())
+        .send({ ...draft, scenarios: draft.scenarios.map((scenario) => ({ ...scenario, input })) }).expect(201);
+    };
+    const first = await submit({ a: [1, 2], b: true });
+    expect((await submit({ b: true, a: [1, 2] })).body).toEqual(first.body);
+    expect((await submit({ a: [2, 1], b: true })).body.report.id).not.toBe(first.body.report.id);
+    expect((await submit({ a: [1, 2], b: 'true' })).body.report.id).not.toBe(first.body.report.id);
+    expect((await session.api.get(reportsPath)).body.reports).toHaveLength(3);
+  });
+
+  it('rejects malformed keys before writes and leaves existing unkeyed records independent', async () => {
+    const demo = { mode: 'demo', endDate };
+    await session.api.post(reportsPath).set('Idempotency-Key', 'invalid').send(manualReport()).expect(400);
+    await session.api.post(reportsPath).set('Idempotency-Key', 'bad key').send(demo).expect(400);
+    const first = await session.api.post(reportsPath).send(demo).expect(201);
+    await session.api.post(reportsPath).send(demo).expect(201);
+    const path = `${first.headers.location}/verifications`;
+    const input = { mode: 'demo', candidateVariant: 'incomplete' };
+    await session.api.post(path).set('Idempotency-Key', 'invalid').send(manualVerification()).expect(400);
+    await session.api.post(path).set('Idempotency-Key', 'bad key').send(input).expect(400);
+    await session.api.post(path).send(input).expect(201);
+    await session.api.post(path).send(input).expect(201);
+    await session.api.post(reportsPath).set('Idempotency-Key', randomUUID()).send(demo).expect(201);
+    await session.api.post(path).set('Idempotency-Key', randomUUID()).send(input).expect(201);
+    const db = await session.database.getDb();
+    expect(await db.collection('reports').countDocuments()).toBe(3);
+    expect(await db.collection('verifications').countDocuments()).toBe(3);
+  });
+
   it('creates a manual report, lists it, and returns the same report on read', async () => {
     await session.api.get(reportsPath).expect(200, { reports: [] });
     const created = await session.api.post(reportsPath).send(manualReport()).expect(201);
