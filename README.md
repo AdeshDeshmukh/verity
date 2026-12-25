@@ -20,14 +20,10 @@
   <a href="#code0-development-experience">Code0 reviews</a>
 </p>
 
-<p align="center">
-  <video controls playsinline preload="metadata" width="100%" poster="docs/demo-cover.jpg" src="docs/verity-demo.mp4" aria-label="Verity demo showing how the failure moves from S4 to S5">
-    <a href="docs/verity-demo.mp4"><img src="docs/demo-cover.jpg" alt="Watch the Verity demo. Both revisions pass four checks, but the failure moves from S4 to S5."></a>
-  </video>
-</p>
+https://github.com/user-attachments/assets/4122eb26-91c4-44b8-97a4-05e2d1ac1b2f
 
 <p align="center">
-  <a href="docs/verity-demo.mp4"><strong>Watch the demo</strong> (1:02 · 1080p)</a> ·
+  <a href="docs/verity-demo.mp4"><strong>Original MP4</strong> (1:02 · 1080p)</a> ·
   <a href="docs/verity-demo.md">Transcript</a> ·
   <a href="docs/verity-demo.en.srt">English captions</a>
 </p>
