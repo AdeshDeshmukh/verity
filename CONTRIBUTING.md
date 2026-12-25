@@ -25,16 +25,13 @@ If you can certify your contribution, use `git commit -s` to add your
 Keep the matching sign-off in the final message when squash merging.
 
 Run `bash scripts/check-dco.sh origin/main HEAD` to check your branch locally.
-CI checks each commit in a pull request to `main` and runs `npm ci`,
-`npm run lint`, `npm run build` and `npm test` with Node.js 24. Pushes to
-`main` and `ci/**` also run these checks.
+The [CI workflow](.github/workflows/ci.yml) checks sign-offs on pull requests to `main`. It runs the Node.js 24 build, lint, test type checks and unit tests. It repeats the date checks in Los Angeles and Kolkata time zones.
 
-## Check database connectivity
+## Run the acceptance checks
 
-Run `npm test` for the HTTP checks without MongoDB. To exercise a real
-connection, start a disposable MongoDB instance, set `MONGODB_TEST_URI` in
-the root `.env` using `.env.example` as a guide, then run `npm run test:integration`.
-Use a separate test database. The integration suite writes and removes a test record.
+Follow the [local setup](README.md#run-locally) and [test commands](README.md#development-and-tests). Use a disposable MongoDB instance. The tests create and drop isolated databases. Keep `MONGODB_TEST_URI` separate from the application database.
+
+The acceptance job runs `npm run test:coverage` with MongoDB and `npm run test:browser` with Chromium. Check the [verification notes](docs/testing.md#clean-installation) for the difference between coverage runs and distinct test counts.
 
 ## Before submitting
 
