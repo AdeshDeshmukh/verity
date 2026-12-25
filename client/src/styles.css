@@ -575,6 +575,21 @@ th small {
   align-items: baseline;
   padding: 0.95em 0.15em;
 }
+.link-list li:has(.callout) {
+  flex-wrap: wrap;
+}
+.link-list .callout {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6em;
+  margin: 0;
+}
+.link-list .callout span {
+  flex: 1 1 19rem;
+}
 .link-list a {
   font-weight: 650;
 }

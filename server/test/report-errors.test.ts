@@ -27,3 +27,15 @@ it('distinguishes an unavailable database from an unexpected failure and recover
   expect(failure.text).not.toContain('internal details');
   await api.get('/api/reports').expect(200, { reports: [] });
 });
+
+it('rejects invalid history options before a database lookup', async () => {
+  const getDb = vi.fn(async () => { throw new Error('unexpected database lookup'); });
+  const api = request(createApp({ ping: async () => undefined }, createReportStore(getDb)));
+  for (const path of ['/api/reports', '/api/reports/123456789012345678901234']) {
+    for (const query of ['cursor=', 'cursor=bad', 'cursor=x&cursor=y', 'pending=no', 'pending=true&pending=true']) {
+      const result = await api.get(path + '?' + query).expect(400);
+      expect(result.body.code).toBe('INVALID_INPUT');
+    }
+  }
+  expect(getDb).not.toHaveBeenCalled();
+});

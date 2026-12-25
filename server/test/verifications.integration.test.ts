@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { mongo } from 'mongoose';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -48,6 +49,75 @@ describe('reports and saved snapshots with MongoDB', () => {
     } finally {
       await session.database.close();
     }
+  });
+
+  it.each(['reports', 'verifications'] as const)('pages %s without gaps across ties and a newer insert', async kind => {
+    const db = await session.database.getDb();
+    const { api } = session;
+    const parent = await api.post(reportsPath).send(manualReport()).expect(201);
+    const other = await api.post(reportsPath).send(manualReport()).expect(201);
+    const reportId = new mongo.ObjectId(parent.body.report.id);
+    const collection = db.collection(kind);
+    const path = kind === 'reports' ? reportsPath : parent.headers.location;
+    if (kind === 'reports') await collection.deleteMany({});
+    else await api.post(other.headers.location + '/verifications').send(manualVerification()).expect(201);
+
+    // Insert the older group last so ID order alone gives the wrong answer.
+    const times = [new Date('2026-09-30'), new Date('2026-09-29')];
+    const docs = Array.from({ length: 50 }, (_, index) => ({
+      ...(kind === 'reports' ? manualReport() : {
+        reportId, source: 'manual', original: { revision: 'before' }, candidate: { revision: 'after' },
+        comparison: { verdict: 'verified' },
+      }),
+      createdAt: times[Number(index >= 30)],
+      ...(index === 30 && { recoveryKey: 'pending-save' }),
+    }));
+    const { insertedIds } = await collection.insertMany(docs);
+    const ids = Object.values(insertedIds).map(id => id.toHexString());
+    const first = (await api.get(path).expect(200)).body;
+    expect(first[kind]).toHaveLength(25);
+    expect(first.nextCursor).toEqual(expect.any(String));
+    const cursor = first.nextCursor;
+    await collection.insertOne({ ...docs[0], _id: new mongo.ObjectId(), createdAt: new Date('2026-10-01') });
+    const last = (await api.get(path).query({ cursor }).expect(200)).body;
+    expect(last[kind]).toHaveLength(25);
+    expect(last.nextCursor).toBeUndefined();
+    expect([...first[kind], ...last[kind]].map(item => item.id))
+      .toEqual([...ids.slice(0, 30).reverse(), ...ids.slice(30).reverse()]);
+    expect(last[kind].at(-1)).toMatchObject({ id: ids[30], pending: true });
+    const filtered = (await api.get(path).query({ pending: 'true' }).expect(200)).body;
+    expect(filtered[kind]).toEqual([last[kind].at(-1)]);
+    expect(JSON.stringify(filtered)).not.toContain('pending-save');
+    await api.get(path).query({ pending: 'true', cursor }).expect(400);
+    await api.get(other.headers.location).query({ cursor }).expect(400);
+    await api.put('/api/' + kind + '/' + ids[30] + '/acknowledgement').expect(204);
+    expect((await api.get(path).query({ pending: 'true' }).expect(200)).body[kind]).toEqual([]);
+    const order = { createdAt: -1, _id: -1 };
+    expect((await collection.indexes()).map(index => index.key)).toContainEqual(
+      kind === 'reports' ? order : { reportId: 1, ...order },
+    );
+  });
+
+  it('pages pending reports after acknowledgement and excludes permanent demo recovery keys', async () => {
+    const { api } = session;
+    const db = await session.database.getDb();
+    const reports = db.collection('reports');
+    const createdAt = new Date('2026-09-30');
+    const { insertedIds } = await reports.insertMany(Array.from({ length: 26 }, () => ({
+      ...manualReport(), createdAt, recoveryKey: randomUUID(),
+    })));
+    await api.post(reportsPath).set('Idempotency-Key', randomUUID()).set('Verity-Recovery', 'pending')
+      .send({ mode: 'demo', endDate }).expect(201);
+    const pending = { pending: 'true' };
+    const first = (await api.get(reportsPath).query(pending).expect(200)).body;
+    expect(first.reports).toHaveLength(25);
+    expect(first.reports[0]).toMatchObject({ id: insertedIds[25].toHexString(), pending: true });
+    const cursor = first.nextCursor;
+    await api.put(reportsPath + '/' + first.reports[24].id + '/acknowledgement').expect(204);
+    const last = (await api.get(reportsPath).query({ ...pending, cursor }).expect(200)).body;
+    expect(last.reports).toEqual([expect.objectContaining({ id: insertedIds[0].toHexString(), pending: true })]);
+    expect(last.nextCursor).toBeUndefined();
+    await api.get(reportsPath).query({ cursor }).expect(400);
   });
 
   it('exports just one stored snapshot per read, unchanged after another save or a report edit', async () => {
