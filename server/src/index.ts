@@ -1,5 +1,6 @@
-import express from 'express';
+import { createApp } from './app.js';
 import { configSchema } from './config.js';
+import { createDatabase } from './db.js';
 
 const result = configSchema.safeParse(process.env);
 if (!result.success) {
@@ -8,14 +9,16 @@ if (!result.success) {
   process.exit(1);
 }
 
-const { PORT } = result.data;
-const app = express();
-app.disable('x-powered-by');
-
-app.use((_request, response) => {
-  response.status(404).json({ code: 'NOT_FOUND', message: 'This route does not exist.' });
-});
-
-app.listen(PORT, '127.0.0.1', () => {
+const { PORT, MONGODB_URI } = result.data;
+const database = createDatabase(MONGODB_URI);
+const server = createApp(database).listen(PORT, '127.0.0.1', () => {
   console.log(`Verity API listening at http://127.0.0.1:${PORT}`);
 });
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    server.close(() => {
+      database.close().catch(() => { process.exitCode = 1; });
+    });
+  });
+}

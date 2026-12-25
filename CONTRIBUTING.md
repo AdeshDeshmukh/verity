@@ -26,8 +26,15 @@ Keep the matching sign-off in the final message when squash merging.
 
 Run `bash scripts/check-dco.sh origin/main HEAD` to check your branch locally.
 CI checks each commit in a pull request to `main` and runs `npm ci`,
-`npm run lint` and `npm run build` with Node.js 24. Pushes to `main` and
-`ci/**` also run these checks so workflow changes can be tested before review.
+`npm run lint`, `npm run build` and `npm test` with Node.js 24. Pushes to
+`main` and `ci/**` also run these checks.
+
+## Check database connectivity
+
+Run `npm test` for the HTTP checks without MongoDB. To exercise a real
+connection, start a disposable MongoDB instance, set `MONGODB_TEST_URI` in
+the root `.env` using `.env.example` as a guide, then run `npm run test:integration`.
+Use a separate test database. The integration suite writes and removes a test record.
 
 ## Before submitting
 
