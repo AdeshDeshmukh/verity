@@ -1,0 +1,26 @@
+# Local configuration
+.env
+.env.*
+!.env.example
+*.local
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+.eslintcache
+
+# Local database files, logs and test output
+/.data/
+/server/.data/
+*.log
+coverage/
+test-results/
+playwright-report/
+
+# Editor and OS metadata
+.DS_Store
+.idea/
+.vscode/
