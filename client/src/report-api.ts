@@ -1,3 +1,4 @@
+import { reportBytes, verificationBytes, sizeMessage } from '../../server/src/request-limits.js';
 import { canonicalJson } from '../../server/src/canonical-json.js';
 import type { DemoParameters, DemoPreview, ReportInput, VerificationInput } from '../../server/src/report-input.js';
 import type { RunEvidence } from '../../server/src/evidence.js';
@@ -52,8 +53,11 @@ async function request<T>(path: string, { signal, post }: RequestOptions = {}): 
     headers.set('Idempotency-Key', save.idempotencyKey);
     headers.set('Verity-Recovery', 'pending');
   }
+  const payload = post && JSON.stringify(post.body);
+  const limit = post?.key === 'verification' ? verificationBytes : reportBytes;
+  if (payload && new TextEncoder().encode(payload).length > limit) throw new Error(sizeMessage(limit));
   const options: RequestInit = post
-    ? { method: 'POST', headers, body: JSON.stringify(post.body) }
+    ? { method: 'POST', headers, body: payload }
     : { cache: 'no-store' };
   try {
     const response = await fetch(path, { ...options, signal: combined });

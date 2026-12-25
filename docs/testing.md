@@ -36,6 +36,10 @@ A second clean copy used the example configuration with isolated ports and `npm 
 
 All ten [API routes](api.md) were exercised. The [example export](example-verification.md) matched the live demo export after substituting the two generated IDs and trimming trailing whitespace. The local documentation check resolved relative links and heading anchors, rendered four Mermaid diagrams, decoded ten screenshots and checked the 53.44-second demo video through its final frame.
 
+### Evidence follow-up
+
+The evidence branch adds checks for independent report and paired verification limits, UTF-8 byte counts, duplicate JSON keys and recipe differences in saved reviews and exports. Boundary tests exercise both limits at minus one, exactly the limit and plus one byte. The browser test adds bytes in transit so the server-side 413 retry remains covered alongside local size checks.
+
 ## Historical results
 
 The following counts describe earlier development runs. They are retained for traceability and are separate from the current suite.

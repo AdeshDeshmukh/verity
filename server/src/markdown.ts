@@ -1,7 +1,7 @@
 import type { Observation, Scenario } from './evidence.js';
 import type { ReportInput, VerificationInput } from './report-input.js';
 import {
-  displayValue, fieldLabels, outcomeLabels, reviewRows, sourceLabel, statusLabels, verdictLabels,
+  displayValue, fieldLabels, outcomeLabels, recipeAdvisory, reviewRows, sourceLabel, statusLabels, verdictLabels,
 } from './review.js';
 
 type Snapshot = VerificationInput & { id: string; reportId: string; reportSnapshot: ReportInput };
@@ -84,6 +84,8 @@ export function formatMarkdown(snapshot: Snapshot): string {
     '- Report ' + code(snapshot.reportId) + ' · Verification ' + code(snapshot.id),
   ];
   if ('issueUrl' in report && report.issueUrl) lines.push('- Issue ' + issueLink(report.issueUrl));
+  const advisory = recipeAdvisory(snapshot, report.steps);
+  if (advisory) lines.push('', '**Recipe note** · ' + advisory);
   if (warnings.length) lines.push('', '### Review warnings', '', ...warnings.map((w) => '- ' + warningText(w)));
 
   lines.push('', '### Scenario results', '', tableRow('Scenario', 'Original', 'Candidate', 'Outcome'),

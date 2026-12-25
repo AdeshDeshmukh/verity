@@ -452,23 +452,23 @@ describe('report workflow', () => {
     mockApi((_path, init) => {
       if (init?.method === 'PUT') return new Response(null, { status: 204 });
       if (init?.method !== 'POST') return Response.json({ report, verifications: [] });
-      if (++attempts === 1) return Response.json({ message: 'The JSON body exceeds 256 KB.' }, { status: 413 });
+      attempts++;
       return matchingReply(init, true);
     });
     render(<App />);
     fillReport();
     const input = screen.getByLabelText<HTMLTextAreaElement>('Input', { exact: true });
     const submit = screen.getByRole('button', { name: 'Create report' });
-    const tooLarge = 'a'.repeat(256 * 1024 + 1);
+    const tooLarge = 'é'.repeat(132000);
     fill(input, tooLarge);
     fireEvent.click(submit);
-    expect((await screen.findByRole('alert')).textContent).toContain('256 KB');
+    expect((await screen.findByRole('alert')).textContent).toContain('256 KiB');
     expect(input.value).toBe(tooLarge);
-    expect(attempts).toBe(1);
+    expect(attempts).toBe(0);
     fill(input, '15:00');
     fireEvent.click(submit);
     await screen.findByRole('heading', { name: 'Saved verifications' });
-    expect(attempts).toBe(2);
+    expect(attempts).toBe(1);
   });
 
   it('keeps both runs editable after a 413 and submits only the corrected verification', async () => {
@@ -494,6 +494,12 @@ describe('report workflow', () => {
     fill(original.getByLabelText('Failure reason'), 'reported-symptom');
     fill(original.getByLabelText('Failure detail'), targetOriginal.failure.detail);
     const output = target.getByLabelText<HTMLTextAreaElement>('Actual output');
+    const submitButton = screen.getByRole('button', { name: 'Save verification' });
+    fill(output, JSON.stringify('é'.repeat(524288)));
+    fireEvent.click(submitButton);
+    expect((await screen.findByRole('alert')).textContent).toContain('1024 KiB');
+    expect(submissions).toHaveLength(0);
+    // A proxy may enforce a lower limit than the app. Preserve the remote 413 recovery path.
     const tooLarge = JSON.stringify('x'.repeat(256 * 1024));
     fill(output, tooLarge);
     const submit = screen.getByRole('button', { name: 'Save verification' });
@@ -702,6 +708,17 @@ describe('report workflow', () => {
     fill(target.getByLabelText('Expected output'), '-0');
     expect(target.getByText(/Confirm result/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save verification' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows a separate recipe advisory with the saved steps when both runs drift', async () => {
+    setPath(`/verifications/${verificationId}`);
+    mockApi(() => Response.json({ verification: {
+      ...saved, reportSnapshot: { ...report, steps: ['Follow the original recipe'] },
+    } }));
+    render(<App />);
+    expect(await screen.findByText(/Both runs use different steps/)).toBeTruthy();
+    expect(screen.getByText('Follow the original recipe')).toBeTruthy();
+    expect(screen.getByText('Regression detected')).toBeTruthy();
   });
 
   it('uses the server verdict and orders the target before the regression with observed expected and actual values', async () => {

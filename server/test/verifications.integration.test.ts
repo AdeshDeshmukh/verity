@@ -535,6 +535,45 @@ describe('reports and saved snapshots with MongoDB', () => {
     expect(await db.collection('verifications').countDocuments()).toBe(0);
   });
 
+  it('rejects duplicate names in report and nested observation JSON before writes', async () => {
+    const raw = JSON.stringify(manualReport()).replace('"mode":', '"mode":"manual","mode":');
+    await session.api.post(reportsPath).type('json').send(raw).expect(400);
+    const db = await session.database.getDb();
+    expect(await db.collection('reports').countDocuments()).toBe(0);
+    const created = await session.api.post(reportsPath).send(manualReport()).expect(201);
+    for (const name of ['actual', '\\u0061ctual']) {
+      const body = JSON.stringify(manualVerification()).replace('"actual":true', `"actual":false,"${name}":true`);
+      const response = await session.api.post(created.headers.location + '/verifications').type('json').send(body).expect(400);
+      expect(response.body.message).toContain('Duplicate JSON key');
+    }
+    expect(await db.collection('verifications').countDocuments()).toBe(0);
+  });
+
+  it('accepts repeated large inputs and enforces both byte limits at their boundaries', async () => {
+    const report = manualReport();
+    const pair = manualVerification();
+    for (const run of [report, pair.original.evidence, pair.candidate.evidence]) {
+      run.scenarios[0].input = { timestamp: 'é'.repeat(66000), endDate };
+    }
+    const pad = (value: unknown, bytes: number) => {
+      const body = JSON.stringify(value);
+      return body + ' '.repeat(bytes - Buffer.byteLength(body));
+    };
+    const post = (path: string, body: string) => session.api.post(path).type('json').send(body);
+    for (const delta of [-1, 0]) {
+      const created = await post(reportsPath, pad(report, 262144 + delta)).expect(201);
+      const path = created.headers.location + '/verifications';
+      const saved = await post(path, pad(pair, 1048576 + delta)).expect(201);
+      expect(saved.body.verification.comparison.verdict).toBe('verified');
+      const rejected = await post(path, pad(pair, 1048577)).expect(413);
+      expect(rejected.body.message).toContain('1024 KiB');
+    }
+    await post(reportsPath, pad(report, 262145)).expect(413);
+    const db = await session.database.getDb();
+    expect(await db.collection('reports').countDocuments()).toBe(2);
+    expect(await db.collection('verifications').countDocuments()).toBe(2);
+  });
+
   it('rejects unsafe JSON numbers and oversized requests before any insert', async () => {
     const report = manualReport();
     const invalidNumbers = ['1e400', '9007199254740993', '1e-400', '-0', '1.0000000000000001', '0.10000000000000001'];
@@ -551,7 +590,7 @@ describe('reports and saved snapshots with MongoDB', () => {
       const payload = JSON.stringify(manualVerification()).replace('"actual":true', `"actual":${number}`);
       await session.api.post(path).type('json').send(payload).expect(400);
     }
-    await session.api.post(path).send({ data: 'A'.repeat(256 * 1024) }).expect(413);
+    await session.api.post(path).send({ data: 'A'.repeat(1024 * 1024) }).expect(413);
     expect(await db.collection('reports').countDocuments()).toBe(1);
     expect(await db.collection('verifications').countDocuments()).toBe(0);
   });

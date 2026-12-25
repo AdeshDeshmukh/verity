@@ -6,6 +6,7 @@ import {
   displayValue,
   fieldLabels,
   outcomeLabels,
+  recipeAdvisory,
   reviewRows,
   sourceLabel,
   statusLabels,
@@ -95,6 +96,7 @@ function RunContext({ label, run }: { label: string; run: Verification['original
 
 export function Review({ verification }: { verification: Verification }) {
   const { reportSnapshot } = verification;
+  const advisory = recipeAdvisory(verification, reportSnapshot.steps);
   return (
     <>
       <section className="panel">
@@ -106,6 +108,10 @@ export function Review({ verification }: { verification: Verification }) {
         <p className="muted">
           {reportSnapshot.project} · {sourceLabel(verification)}
         </p>
+        {advisory && <div className="callout">
+          <strong>Recipe note</strong> · {advisory}
+          <ol>{reportSnapshot.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
+        </div>}
         <MarkdownExport key={verification.id} id={verification.id} />
       </section>
       <ComparisonResults result={verification} scenarios={reportSnapshot.scenarios} />

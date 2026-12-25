@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler } from 'express';
+import { reportBytes, sizeMessage } from './request-limits.js';
 import { mongo } from 'mongoose';
 import { ZodError } from 'zod';
 import { ComparisonInputError } from './compare.js';
@@ -35,7 +36,8 @@ export const handleError: ErrorRequestHandler = (error: unknown, _request, respo
   } else if (error instanceof SyntaxError && 'type' in error && error.type === 'entity.parse.failed') {
     response.status(400).json({ code: 'INVALID_JSON', message: 'Send a valid JSON request body.' });
   } else if (error && typeof error === 'object' && 'type' in error && error.type === 'entity.too.large') {
-    response.status(413).json({ code: 'BODY_TOO_LARGE', message: 'The JSON body exceeds 256 KB.' });
+    const limit = 'limit' in error && typeof error.limit === 'number' ? error.limit : reportBytes;
+    response.status(413).json({ code: 'BODY_TOO_LARGE', message: sizeMessage(limit) });
   } else {
     response.status(500).json({ code: 'INTERNAL_ERROR', message: 'The request could not be completed.' });
   }

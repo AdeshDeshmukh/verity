@@ -29,3 +29,11 @@ it('keeps storage-incompatible JSON out of the submitted draft', () => {
     expect(() => readValue({ text, format: 'json' }, 'S2 input')).toThrow(/S2 input/);
   }
 });
+
+it('rejects ambiguous JSON keys per object while preserving literal text and independent keys', () => {
+  const text = String.raw`{"nested":[{"actual":false,"\u0061ctual":true}]}`;
+  expect(() => readValue({ format: 'json', text }, 'Candidate S1')).toThrow(/Candidate S1.*Duplicate JSON key/);
+  expect(readValue({ format: 'text', text }, 'S1')).toBe(text);
+  const value = [{ actual: '": } {' }, { actual: { actual: 0 } }];
+  expect(readValue({ format: 'json', text: JSON.stringify(value) }, 'S1')).toEqual(value);
+});

@@ -1,5 +1,5 @@
 import type { Scenario } from '../../server/src/evidence.js';
-import { EvidenceValueError, fitsStorage, reviveEvidenceValue, storageError } from '../../server/src/evidence-value.js';
+import { checkUniqueKeys, EvidenceValueError, fitsStorage, reviveEvidenceValue, storageError } from '../../server/src/evidence-value.js';
 
 type Value = Scenario['expected'];
 export type ValueDraft = { text: string; format: 'text' | 'json' };
@@ -12,6 +12,7 @@ export function editValue(value: Value): ValueDraft {
 
 export function readValue({ text, format }: ValueDraft, field: string): Value {
   try {
+    if (format === 'json') checkUniqueKeys(text);
     const value = format === 'text' ? text : JSON.parse(text, reviveEvidenceValue);
     if (!fitsStorage(value)) throw new EvidenceValueError(storageError);
     return value;
