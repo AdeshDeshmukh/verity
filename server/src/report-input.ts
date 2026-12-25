@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { ComparisonInputError } from './compare.js';
-import { demoPlan } from './demo.js';
-import { scenarioSchema } from './evidence.js';
+import { ComparisonInputError, compare } from './compare.js';
+import { demoPlan, runDemo } from './demo.js';
+import { runEvidenceSchema, scenarioSchema } from './evidence.js';
 
 const text = z.string().trim().min(1);
 
@@ -44,3 +44,44 @@ export function prepareReport(input: unknown) {
 }
 
 export type ReportInput = ReturnType<typeof prepareReport>;
+
+const revisionRun = z.strictObject({ revision: text.max(200), evidence: runEvidenceSchema });
+const candidateVariant = z.enum(['incomplete', 'correct']);
+const verificationInput = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('manual'), original: revisionRun, candidate: revisionRun }),
+  z.strictObject({ mode: z.literal('demo'), candidateVariant }),
+]);
+
+export const parseVerification = (input: unknown) => verificationInput.parse(input);
+
+export function prepareVerification(report: ReportInput, request: ReturnType<typeof parseVerification>) {
+  if (request.mode === 'demo') {
+    if (report.mode !== 'demo') {
+      throw new ComparisonInputError('Computed runs require a report created from the bundled demo.');
+    }
+    const { endDate } = report;
+    const { candidateVariant } = request;
+    const original = { revision: 'demo:original', evidence: runDemo({ endDate, variant: 'original' }) };
+    const candidate = {
+      revision: `demo:${candidateVariant}`,
+      evidence: runDemo({ endDate, variant: candidateVariant }),
+    };
+    return {
+      source: 'computed-demo' as const, original, candidate, demo: { endDate, candidateVariant },
+      comparison: compare(original.evidence, candidate.evidence, demoPlan(endDate)),
+    };
+  }
+
+  const { original, candidate } = request;
+  if (original.revision === candidate.revision) {
+    throw new ComparisonInputError('Original and candidate revisions must differ.');
+  }
+  return {
+    source: 'manual' as const, original, candidate,
+    comparison: compare(original.evidence, candidate.evidence, {
+      scenarios: report.scenarios, targetId: report.targetId,
+    }),
+  };
+}
+
+export type VerificationInput = ReturnType<typeof prepareVerification>;
