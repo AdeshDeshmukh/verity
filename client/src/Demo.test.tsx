@@ -414,6 +414,28 @@ it('links chart selection, filtered rows and the evidence inspector without chan
   expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1);
 });
 
+it('keeps Original read-only and cancels replay when the date changes', async () => {
+  const fetch = explore((_, body) => Response.json(prepareDemoPreview(body)));
+  await screen.findByText('Regression detected');
+  fireEvent.click(button('Replay fix'));
+  await screen.findByText('Original filter');
+  expect(screen.queryByRole('button', { name: 'Save snapshot' })).toBeNull();
+  expect(screen.queryByText('Regression detected')).toBeNull();
+  expect(screen.getByText('S4 · Fail')).toBeTruthy();
+  fireEvent.click(button('Stop replay'));
+  expect(button('Replay fix')).toBeTruthy();
+  fireEvent.click(button('Replay fix'));
+  await screen.findByText('Original filter');
+  changeDate(nextDate);
+  await screen.findByText('Original filter');
+  expect(button('Replay fix')).toBeTruthy();
+  expect(screen.getByText('S4 · Pass')).toBeTruthy();
+  correct();
+  await screen.findByText('Original bug unconfirmed');
+  expect(fetch.mock.calls.every(([path]) => !path.includes('verifications'))).toBe(true);
+  expect(date().value).toBe(nextDate);
+});
+
 it('keeps the baseline view after a preview retry and respects reduced motion', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   let attempt = 0;

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ConnectionStatus } from './ConnectionStatus';
 import { ManualSaveContext } from './useSave';
 import { Demo } from './Demo';
 import { Icon } from './Icon';
+import { Welcome } from './Welcome';
 import { ReportForm } from './ReportForm';
 import { Review } from './Review';
 import { verdictLabels } from '../../server/src/review.js';
@@ -64,7 +66,7 @@ function Home({ onExplore, disabled }: { onExplore(): void; disabled: boolean })
   const { state, retry } = useResource(listReports);
   return (
     <>
-      <div className="review-actions"><h1>Verity</h1><button onClick={onExplore} disabled={disabled}>Explore demo</button></div>
+      <Welcome onExplore={onExplore} disabled={disabled} />
       <section className="panel" aria-labelledby="reports-heading">
         <div className="review-actions">
           <h2 tabIndex={-1} id="reports-heading">Saved reports</h2>
@@ -128,8 +130,30 @@ export function App() {
   const [exploring, setExploring] = useState(false);
   const [showReports, setShowReports] = useState(false);
   const [motion, setMotion] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const ready = useRef<(() => void) | null>(null);
+  const previewReady = useCallback(() => ready.current?.(), []);
+
   function switchDemo(open: boolean) {
-    setExploring(open);
+    if (!motion || !document.startViewTransition || path !== '/') {
+      setExploring(open);
+      return;
+    }
+    const origin = window.location.hash;
+    document.startViewTransition(async () => {
+      if (origin !== window.location.hash) return;
+      // Capture the populated review when the API is fast. Never hold up
+      // navigation for a slow response or start a second request for motion.
+      const painted = open && new Promise<void>(resolve => {
+        const timer = window.setTimeout(resolve, 180);
+        ready.current = () => { window.clearTimeout(timer); resolve(); };
+      });
+      flushSync(() => {
+        setShowReports(false);
+        setExploring(open);
+      });
+      if (painted) await painted;
+      ready.current = null;
+    });
   }
 
   useLayoutEffect(() => {
@@ -193,7 +217,7 @@ export function App() {
           </div>
           {exploring && <Demo reports={demoReports}
             onReport={(date, id) => setDemoReports((current) => new Map(current).set(date, id))}
-            onClose={() => switchDemo(false)} />}
+            onPreviewReady={previewReady} onClose={() => switchDemo(false)} />}
         </main>
         <footer>
           <ConnectionStatus />
