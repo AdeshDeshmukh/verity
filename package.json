@@ -13,10 +13,13 @@
     "lint": "eslint .",
     "test": "npm run test --workspaces",
     "test:integration": "npm run test:integration --workspace @verity/server",
-    "test:browser": "npm run build && node --env-file-if-exists=.env --test server/browser/review.mjs"
+    "test:browser": "npm run build && node --env-file-if-exists=.env --test server/browser/review.mjs",
+    "typecheck:tests": "tsc --noEmit --module NodeNext --target ES2022 --skipLibCheck --strict server/test/*.ts",
+    "test:coverage": "npm run test:coverage --workspaces -- --coverage.thresholds.lines=85 --coverage.thresholds.branches=85 --coverage.thresholds.functions=85 --coverage.thresholds.statements=85"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@vitest/coverage-v8": "4.1.12",
     "concurrently": "^9.2.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.0.0",
