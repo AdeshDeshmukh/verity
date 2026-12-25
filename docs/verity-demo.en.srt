@@ -1,0 +1,92 @@
+1
+00:00:00,450 --> 00:00:03,400
+Both versions pass four out of five tests.
+
+2
+00:00:03,800 --> 00:00:05,550
+Would you merge this fix?
+
+3
+00:00:06,250 --> 00:00:07,550
+Look at midnight.
+
+4
+00:00:07,820 --> 00:00:10,980
+Verity shows us the patch
+just let October first
+
+5
+00:00:10,980 --> 00:00:12,980
+slip into September.
+
+6
+00:00:13,480 --> 00:00:16,960
+We asked for every record
+through September thirtieth.
+
+7
+00:00:17,050 --> 00:00:19,490
+The original filter stopped at midnight,
+
+8
+00:00:19,520 --> 00:00:22,260
+so it missed this afternoon record.
+
+9
+00:00:22,490 --> 00:00:25,150
+The patch brings it back.
+
+10
+00:00:25,320 --> 00:00:29,350
+But it also includes the
+first instant of October.
+
+11
+00:00:29,720 --> 00:00:31,630
+Turn on Changes only,
+
+12
+00:00:31,630 --> 00:00:33,810
+and you can see the trade.
+
+13
+00:00:33,940 --> 00:00:36,350
+One fix, one regression.
+
+14
+00:00:36,650 --> 00:00:38,700
+Now watch what happens when we stop
+
+15
+00:00:38,700 --> 00:00:40,880
+just before midnight.
+
+16
+00:00:41,050 --> 00:00:43,700
+September stays in. October stays out.
+
+17
+00:00:43,830 --> 00:00:45,590
+All five checks pass.
+
+18
+00:00:45,900 --> 00:00:49,100
+Save a snapshot, and Verity
+keeps both revisions
+
+19
+00:00:49,100 --> 00:00:51,500
+and the evidence together.
+
+20
+00:00:51,740 --> 00:00:54,550
+Reopen it, export the Markdown,
+
+21
+00:00:54,560 --> 00:00:57,370
+and paste it into your pull request.
+
+22
+00:00:57,600 --> 00:01:01,590
+Now your reviewer can see
+exactly what changed.

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="906" height="492" viewBox="0 0 906 492" role="img" aria-labelledby="title desc">
+  <title id="title">Verity collections in MongoDB — selected fields</title>
+  <desc id="desc">One report can have zero or more verifications. Each verification references reports._id through reportId and embeds the report snapshot, original and candidate runs, and comparison.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #1b1834 }
+    .heading { font-size: 25px; font-weight: 700; letter-spacing: -.5px }
+    .fields text { font: 17px ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace }
+    .types text { fill: #5a5874; font-size: 17px; text-anchor: end }
+    .fields .key { fill: #412bbf; font-weight: bold }
+    .line { stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; fill: none }
+  </style>
+  <defs>
+    <g id="collection">
+      <rect width="360" height="444" rx="17" fill="white" stroke="#d6d4ec"/>
+      <path d="M0 68H360V115H0Z" fill="#e9e7ff"/>
+      <path d="M0 115h360M0 162h360M0 209h360M0 256h360M0 303h360M0 350h360M0 397h360" stroke="#e4e3f2"/>
+    </g>
+    <path id="header" d="M0 68V17Q0 0 17 0H343Q360 0 360 17V68Z"/>
+  </defs>
+  <rect x="1" y="1" width="904" height="490" rx="24" fill="#f5f5ff" stroke="#d8d7ed"/>
+  <g transform="translate(24 24)">
+    <use href="#collection"/>
+    <use href="#header" fill="#4532dc"/>
+    <g class="line" stroke="#d9fa65" transform="translate(35 34)">
+      <rect x="-11" y="-14" width="22" height="28" rx="3"/>
+      <path d="M-5-6H5M-5 0H5M-5 6H1"/>
+    </g>
+    <text x="63" y="42" class="heading" style="fill:white">reports</text>
+    <g class="fields" transform="translate(22 0)">
+      <text y="98" class="key">_id</text>
+      <text y="145">mode</text>
+      <text y="192">project</text>
+      <text y="239">title</text>
+      <text y="286">targetId</text>
+      <text y="333">scenarios</text>
+      <text y="380">steps</text>
+      <text y="427">createdAt</text>
+    </g>
+    <g class="types" transform="translate(338 0)">
+      <text y="98">ObjectId</text>
+      <text y="145">string</text>
+      <text y="192">string</text>
+      <text y="239">string</text>
+      <text y="286">string</text>
+      <text y="333">array</text>
+      <text y="380">array</text>
+      <text y="427">Date</text>
+    </g>
+  </g>
+
+  <!-- One report to zero or more verifications. Express checks the reference. -->
+  <g class="line" stroke="#5747c8">
+    <path d="M384 116H522M401 105v22M408 105v22M522 104l-19 12 19 12"/>
+    <circle cx="492" cy="116" r="6" fill="#f5f5ff"/>
+  </g>
+  <g font-size="18" font-weight="650" text-anchor="middle">
+    <text x="405" y="93">1</text><text x="498" y="93">0..*</text>
+  </g>
+
+  <g transform="translate(522 24)">
+    <use href="#collection"/>
+    <use href="#header" fill="#d9fa65"/>
+    <g class="line" stroke="#1b1834" transform="translate(36 34)">
+      <path d="m-15-6 15-8 15 8-15 8Zm0 6 15 8 15-8m-30 6 15 8 15-8"/>
+    </g>
+    <text x="63" y="42" class="heading">verifications</text>
+    <g class="fields" transform="translate(22 0)">
+      <text y="98" class="key">reportId</text>
+      <text y="145">_id</text>
+      <text y="192">source</text>
+      <text y="239">reportSnapshot</text>
+      <text y="286">original</text>
+      <text y="333">candidate</text>
+      <text y="380">comparison</text>
+      <text y="427">createdAt</text>
+    </g>
+    <g class="types" transform="translate(338 0)">
+      <text y="98">ObjectId</text>
+      <text y="145">ObjectId</text>
+      <text y="192">string</text>
+      <text y="239">object</text>
+      <text y="286">object</text>
+      <text y="333">object</text>
+      <text y="380">object</text>
+      <text y="427">Date</text>
+    </g>
+  </g>
+</svg>

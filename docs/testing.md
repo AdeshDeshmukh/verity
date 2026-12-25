@@ -113,7 +113,7 @@ The [React workflow](../client/src/Workflow.test.tsx) and [demo tests](../client
 
 Separate from the 186 tests, the [capture walkthrough](walkthrough.md) used the built app, real Express and disposable MongoDB data. Both September and both October preview combinations matched the [boundary table](#browser-journeys-and-limits). The two September snapshots had distinct IDs. The manual noon example showed **Needs review** after changing S2. The [sample export](example-verification.md) matched the earlier snapshot's preview and API response byte for byte.
 
-A separate check exercised all ten [API routes](api.md), including both documented manual payloads and the demo preview fields. The architecture flowchart and lifecycle sequence rendered locally with Mermaid 11.12.0. The [captioned recording](verity-demo.mp4) uses a separate run that saves the correct fix. All 1,336 video frames decoded. These checks cover local Chromium and local Markdown tooling. They do not establish cross-browser compatibility, live GitHub rendering or a full accessibility audit.
+A separate check exercised all ten [API routes](api.md), including both documented manual payloads and the demo preview fields. The architecture flowchart and lifecycle sequence rendered locally with Mermaid 11.12.0. The original silent recording used a separate run that saved the correct fix. All 1,336 frames of that earlier edit decoded. The [narrated demo](verity-demo.md) uses the same capture. These checks cover local Chromium and local Markdown tooling. They do not establish cross-browser compatibility, live GitHub rendering or a full accessibility audit.
 
 ## Earlier runs
 
