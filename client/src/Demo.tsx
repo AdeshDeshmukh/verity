@@ -1,3 +1,4 @@
+import { CalendarPage } from './CalendarPage';
 import { Icon } from './Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DemoParameters, DemoPreview } from '../../server/src/report-input.js';
@@ -42,9 +43,10 @@ type DemoProps = {
   reports: ReadonlyMap<string, string>;
   onReport(date: string, id: string): void;
   onClose(): void;
+  onPreviewReady(): void;
 };
 
-export function Demo({ reports, onReport, onClose }: DemoProps) {
+export function Demo({ reports, onReport, onClose, onPreviewReady }: DemoProps) {
   const { selection, preview, run } = usePreview();
   const { endDate, candidateVariant } = selection;
   const [savedId, setSavedId] = useState<string>();
@@ -52,10 +54,39 @@ export function Demo({ reports, onReport, onClose }: DemoProps) {
   const reportId = reports.get(endDate);
   const result = preview && 'result' in preview ? preview.result : null;
 
+  useEffect(() => {
+    if (preview) onPreviewReady();
+  }, [preview, onPreviewReady]);
+
   const [baseline, setBaseline] = useState(false);
+  const [step, setStep] = useState<number | null>(null);
+  const playing = step !== null;
   const locked = saving || !!confirmation;
 
+  // Advance only once the server has returned the current preview.
+  useEffect(() => {
+    if (step === null || !result) return;
+    const timer = window.setTimeout(() => {
+      setBaseline(false);
+      if (step < 2) setStep(step + 1);
+      else {
+        setStep(null);
+        run({ ...defaults, candidateVariant: 'correct' });
+      }
+    }, 1650);
+    return () => window.clearTimeout(timer);
+  }, [step, result, run]);
+
+  function replay() {
+    if (playing) setStep(null);
+    else if (!locked && !error) {
+      select(defaults, true);
+      setStep(0);
+    }
+  }
+
   function select(next: DemoParameters, originalOnly = false) {
+    setStep(null);
     setBaseline(originalOnly);
     clearError();
     setSavedId(undefined);
@@ -63,7 +94,7 @@ export function Demo({ reports, onReport, onClose }: DemoProps) {
   }
 
   function saveSnapshot() {
-    if (!result || locked || baseline || savedId) return;
+    if (!result || locked || playing || baseline || savedId) return;
     const origin = window.location.hash;
     void save(async (signal) => {
       let id = reportId;
@@ -91,7 +122,7 @@ export function Demo({ reports, onReport, onClose }: DemoProps) {
             </a>
           </p>
         ) : (
-          <button className="btn" disabled={!result || saving} onClick={saveSnapshot}>
+          <button className="btn" disabled={!result || saving || playing} onClick={saveSnapshot}>
             <Icon name="save" />
             {saving ? 'Saving…' : error && reportId ? 'Resume save' : 'Save snapshot'}
           </button>
@@ -113,6 +144,9 @@ export function Demo({ reports, onReport, onClose }: DemoProps) {
     <section className="demo reviewing">
       <fieldset className="reviewhead" disabled={locked}>
         <div className="review-title">
+          <span className="calendar" aria-hidden="true">
+            <CalendarPage date={endDate} />
+          </span>
           <div>
             <h1>Date filter review</h1>
             <div className="subtitle">
@@ -184,7 +218,11 @@ export function Demo({ reports, onReport, onClose }: DemoProps) {
           scenarios={preview.result.plan.scenarios}
           controls={{
             baseline,
+            playing,
+            locked: locked || Boolean(error),
+            replay,
             actions,
+            focusId: step === 2 ? 'S5' : playing ? 'S4' : undefined,
           }}
         />
       )}

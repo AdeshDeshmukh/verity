@@ -18,6 +18,10 @@ const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numer
 
 export type LiveControls = {
   baseline: boolean;
+  playing: boolean;
+  locked: boolean;
+  focusId?: string;
+  replay(): void;
   actions: ReactNode;
 };
 
@@ -176,6 +180,7 @@ export function Dashboard({
   const [chosen, setChosen] = useState<string>();
   const visible = only && !originalOnly && changes.length ? changes : rows;
   const preferred =
+    controls?.focusId ??
     chosen ??
     (originalOnly
       ? comparison.target.scenarioId
@@ -183,6 +188,7 @@ export function Dashboard({
   const selected = (visible.find((row) => row.scenarioId === preferred) ?? visible[0]).scenarioId;
   const series: Series[] = originalOnly ? ['original'] : ['original', 'candidate', 'diff'];
   function choose(row: Row) {
+    if (controls?.playing) controls.replay();
     if (row.outcome === 'preserved') setOnly(false);
     setChosen(row.scenarioId);
   }
@@ -254,10 +260,23 @@ export function Dashboard({
                   className="compact"
                   data-act="filter"
                   aria-pressed={only}
+                  disabled={controls?.playing}
                   onClick={() => setOnly(!only)}
                 >
                   <Icon name="diff" />
                   {only ? 'All scenarios' : 'Changes only'}
+                </button>
+              )}
+              {controls && (
+                <button
+                  className="compact"
+                  data-act="replay"
+                  title="Replay the September 30 example"
+                  disabled={controls.locked}
+                  onClick={controls.replay}
+                >
+                  <Icon name={controls.playing ? 'stop' : 'play'} />
+                  {controls.playing ? 'Stop replay' : 'Replay fix'}
                 </button>
               )}
             </div>
