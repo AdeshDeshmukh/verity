@@ -2,6 +2,7 @@ import { Router, type Request } from 'express';
 import { mongo } from 'mongoose';
 import { z } from 'zod';
 import { ComparisonInputError } from './compare.js';
+import { formatMarkdown } from './markdown.js';
 import { parseVerification, prepareReport, prepareVerification } from './report-input.js';
 import type { ReportStore } from './report-store.js';
 
@@ -55,6 +56,14 @@ export function createReportRouter(store: ReportStore) {
     if (!report) throw new RecordNotFoundError('Report not found.');
     const verification = await store.createVerification(report, prepareVerification(report, payload), options);
     response.location(`/api/verifications/${verification.id}`).status(201).json({ verification });
+  });
+
+  router.get('/verifications/:id/markdown', async (request, response) => {
+    const verification = await store.findVerification(parseId(request.params.id));
+    if (!verification) throw new RecordNotFoundError('Verification not found.');
+    response.set('Cache-Control', 'no-store')
+      .set('Content-Location', '/api/verifications/' + verification.id + '/markdown')
+      .type('text/markdown').send(formatMarkdown(verification));
   });
 
   router.get('/verifications/:id', async (request, response) => {

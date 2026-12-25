@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createDatabase } from '../src/db.js';
 import { DEMO_END_DATE, demoPlan, runDemo } from '../src/demo.js';
@@ -48,6 +48,102 @@ describe('reports and saved snapshots with MongoDB', () => {
     } finally {
       await session.database.close();
     }
+  });
+
+  it('exports just one stored snapshot per read, unchanged after another save or a report edit', async () => {
+    const created = await session.api.post(reportsPath).send({ mode: 'demo', endDate }).expect(201);
+    const path = created.headers.location + '/verifications';
+    const save = (candidateVariant: string) => session.api.post(path).send({ mode: 'demo', candidateVariant }).expect(201);
+    const first = await save('incomplete');
+    const url = first.headers.location + '/markdown';
+    const store = createReportStore(session.database.getDb);
+    const load = vi.spyOn(store, 'findVerification');
+    const parent = vi.spyOn(store, 'findReport');
+    const api = request(createApp(session.database, store));
+    const initial = await api.get(url).expect(200).expect('Content-Type', /text\/markdown.*utf-8/i);
+    expect(initial.headers['content-location']).toBe(url);
+    expect(initial.headers['cache-control']).toBe('no-store');
+    expect(load).toHaveBeenCalledOnce();
+    expect(parent).not.toHaveBeenCalled();
+    expect(initial.text).toContain('Computed demo · synthetic data');
+    expect(initial.text).toContain('2026-09-30');
+    expect(initial.text).toContain('4/5 → 4/5');
+    expect(initial.text).toMatch(/S4.*Resolved/);
+    expect(initial.text).toMatch(/S5.*Regression/);
+    const second = await save('correct');
+    const fixed = await api.get(second.headers.location + '/markdown').expect(200);
+    expect(fixed.text).toContain('Verified for recorded scenarios');
+    expect(fixed.text).toContain('4/5 → 5/5');
+    const db = await session.database.getDb();
+    await db.collection('reports').updateOne({}, { $set: { title: 'Later edit' } });
+    expect((await api.get(url).expect(200)).text).toBe(initial.text);
+    expect(parent).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(await db.collection('verifications').countDocuments()).toBe(2);
+    await api.get(first.headers.location).expect(200, first.body);
+  });
+
+  it('retains a changed S2 expectation, an S5 regression and escaped notes after saving another run', async () => {
+    const plan = manualReport();
+    plan.scenarios[1].expected = false;
+    const created = await session.api.post(reportsPath).send(plan).expect(201);
+    const path = created.headers.location + '/verifications';
+    const evidence = manualVerification();
+    const { original, candidate } = evidence;
+    original.evidence.scenarios[1].expected = false;
+    original.evidence.observations[1] = { scenarioId: 'S2', status: 'pass', actual: false };
+    candidate.evidence = runDemo({ endDate, variant: 'incomplete' });
+    candidate.evidence.scenarios[1].expected = null;
+    candidate.evidence.observations[1] = { scenarioId: 'S2', status: 'pass', actual: null };
+    const regression = candidate.evidence.observations[4];
+    if (regression.status !== 'fail') throw new Error('Expected the incomplete fix to fail S5.');
+    regression.failure.detail = 'Included | midnight\\nUTC\nCheck cutoff';
+    const first = await session.api.post(path).send(evidence).expect(201);
+    const url = first.headers.location + '/markdown';
+    const exported = (await session.api.get(url).expect(200)).text;
+    expect(first.body.verification.comparison).toMatchObject({
+      verdict: 'needs-review', totals: { outcomes: { regression: 1 } },
+      warnings: [expect.objectContaining({ scenarioId: 'S2', original: false, candidate: null })],
+    });
+    expect(exported).toContain('Manual evidence · contributor-reported');
+    expect(exported).toMatch(/S2.*expected output changed.*false.*null/);
+    expect(exported).toMatch(/S2.*Expected .false.*Expected .null.*Inconclusive/);
+    expect(exported).toMatch(/S5.*Included.*Regression/);
+    expect(exported).toContain('Included \\| midnight\\\\nUTC\\nCheck cutoff');
+    candidate.evidence = runDemo({ endDate, variant: 'correct' });
+    candidate.evidence.scenarios[1].expected = false;
+    candidate.evidence.observations[1] = original.evidence.observations[1];
+    const second = await session.api.post(path).send(evidence).expect(201);
+    expect(second.body.verification.comparison.verdict).toBe('verified');
+    expect(second.headers.location).not.toBe(first.headers.location);
+    await session.api.get(first.headers.location).expect(200, first.body);
+    expect((await session.api.get(url).expect(200)).text).toBe(exported);
+  });
+
+  it('exports contributor-reported evidence with warnings and missing definitions after reconnect', async () => {
+    const created = await session.api.post(reportsPath).send(manualReport()).expect(201);
+    const input = manualVerification();
+    input.candidate.evidence.scenarios.shift();
+    input.candidate.evidence.observations.shift();
+    input.candidate.evidence.dataset = 'changed | dataset';
+    const saved = await session.api.post(created.headers.location + '/verifications').send(input).expect(201);
+    const url = saved.headers.location + '/markdown';
+    const response = await session.api.get(url).expect(200);
+    expect(response.text).toContain('Manual evidence · contributor-reported');
+    expect(response.text).toContain('Needs review');
+    expect(response.text).toContain('dataset changed');
+    expect(response.text).toContain('Planned expected `true`');
+    expect(response.text).toContain('https://example.org/issues/1');
+    await session.database.close();
+    session = connect(uri, dbName);
+    expect((await session.api.get(url)).text).toBe(response.text);
+  });
+
+  it('distinguishes malformed export IDs and unknown snapshots without writing', async () => {
+    await session.api.get('/api/verifications/bad/markdown').expect(400);
+    await session.api.get('/api/verifications/123456789012345678901234/markdown').expect(404);
+    const db = await session.database.getDb();
+    expect(await db.collection('verifications').countDocuments()).toBe(0);
   });
 
   it('replays both committed writes across a lost reply and a fresh connection', async () => {
