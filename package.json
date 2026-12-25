@@ -11,7 +11,7 @@
     "dev": "concurrently --kill-others-on-fail --names api,web \"npm run dev -w @verity/server\" \"npm run dev -w @verity/client\"",
     "build": "npm run build --workspaces",
     "lint": "eslint .",
-    "test": "npm run test --workspace @verity/server",
+    "test": "npm run test --workspaces",
     "test:integration": "npm run test:integration --workspace @verity/server"
   },
   "devDependencies": {
