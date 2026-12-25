@@ -1,7 +1,10 @@
 import express from 'express';
-import { databaseUnavailable } from './http-errors.js';
+import { reviveEvidenceValue } from './evidence-value.js';
+import { databaseUnavailable, handleError } from './http-errors.js';
+import { createReportRouter } from './report-routes.js';
+import type { ReportStore } from './report-store.js';
 
-export function createApp(database: { ping(): Promise<void> }) {
+export function createApp(database: { ping(): Promise<void> }, store?: ReportStore) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -15,9 +18,13 @@ export function createApp(database: { ping(): Promise<void> }) {
     }
   });
 
+  app.use('/api', express.json({ limit: '256kb', reviver: reviveEvidenceValue }));
+  if (store) app.use('/api', createReportRouter(store));
+
   app.use((_request, response) => {
     response.status(404).json({ code: 'NOT_FOUND', message: 'This route does not exist.' });
   });
+  app.use(handleError);
 
   return app;
 }

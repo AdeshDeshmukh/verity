@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { configSchema } from './config.js';
 import { createDatabase } from './db.js';
+import { createReportStore } from './report-store.js';
 
 const result = configSchema.safeParse(process.env);
 if (!result.success) {
@@ -11,7 +12,7 @@ if (!result.success) {
 
 const { PORT, MONGODB_URI } = result.data;
 const database = createDatabase(MONGODB_URI);
-const server = createApp(database).listen(PORT, '127.0.0.1', () => {
+const server = createApp(database, createReportStore(database.getDb)).listen(PORT, '127.0.0.1', () => {
   console.log(`Verity API listening at http://127.0.0.1:${PORT}`);
 });
 
