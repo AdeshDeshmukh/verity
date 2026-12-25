@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { ConnectionStatus } from './ConnectionStatus';
+import { ManualSaveContext } from './useSave';
+import { Demo } from './Demo';
 import { Icon } from './Icon';
 import { ReportForm } from './ReportForm';
 import { Review } from './Review';
@@ -58,11 +60,11 @@ function PendingSave({ kind, id }: { kind: SaveKind; id: string }) {
   </div>;
 }
 
-function Home() {
+function Home({ onExplore, disabled }: { onExplore(): void; disabled: boolean }) {
   const { state, retry } = useResource(listReports);
   return (
     <>
-      <h1>Verity</h1>
+      <div className="review-actions"><h1>Verity</h1><button onClick={onExplore} disabled={disabled}>Explore demo</button></div>
       <section className="panel" aria-labelledby="reports-heading">
         <div className="review-actions">
           <h2 tabIndex={-1} id="reports-heading">Saved reports</h2>
@@ -122,10 +124,26 @@ function VerificationPage({ id }: { id: string }) {
 
 export function App() {
   const [path, setPath] = useState(() => window.location.hash.slice(1) || '/');
+  const [manualSaving, setManualSaving] = useState(false);
+  const [exploring, setExploring] = useState(false);
+  const [showReports, setShowReports] = useState(false);
+  const [motion, setMotion] = useState(() => !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  function switchDemo(open: boolean) {
+    setExploring(open);
+  }
+
+  useLayoutEffect(() => {
+    if (showReports && path === '/' && !exploring) {
+      const heading = document.getElementById('reports-heading');
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView?.({block:'start'});
+    } else document.documentElement.scrollTop = 0;
+  }, [exploring, path, showReports]);
+  const [demoReports, setDemoReports] = useState<Map<string, string>>(() => new Map());
   useEffect(() => {
     const update = () => {
+      setExploring(false);
       setPath(window.location.hash.slice(1) || '/');
-      document.documentElement.scrollTop = 0;
     };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
@@ -137,22 +155,52 @@ export function App() {
   if (path === '/new') page = <ReportForm onCreated={(id) => { window.location.hash = `/reports/${id}`; }} />;
   else if (report) page = <ReportPage key={report} id={report} />;
   else if (verification) page = <VerificationPage key={verification} id={verification} />;
-  else if (path === '/') page = <Home />;
+  else if (path === '/') page = <Home onExplore={() => switchDemo(true)} disabled={manualSaving} />;
   else page = <section className="panel"><h1>Page not found</h1><a href="#/">Return to reports</a></section>;
 
   return (
-    <div className="workspace">
+    <div className="workspace" data-motion={motion}>
       <nav className="rail" aria-label="Workspace">
-        <a href="#/" className="logo" aria-label="Verity home"><span /></a>
-        <a href="#/" aria-label="Reports" aria-current={path === '/' ? 'page' : undefined}><Icon name="reports" /></a>
-        {path !== '/' && <a href="#/new" aria-label="New report" aria-current={path === '/new' ? 'page' : undefined}>
-          <Icon name="plus" />
-        </a>}
+        <a href="#/" className="logo" aria-label="Verity home" onClick={(event) => {
+          if (exploring && path === '/') {
+            event.preventDefault();
+            switchDemo(false);
+            return;
+          }
+          setExploring(false);
+          setShowReports(false);
+          document.documentElement.scrollTop = 0;
+        }}><span /></a>
+        <button type="button" aria-label={exploring ? 'Return to workspace' : path === '/' ? 'Open demo' : 'Explore demo'}
+          aria-pressed={exploring} disabled={manualSaving} onClick={() => switchDemo(!exploring)}><Icon name="grid" /></button>
+        <a href="#/" aria-label="Reports" onClick={() => {
+          setExploring(false);
+          setShowReports(true);
+          if (path === '/' && !exploring) document.getElementById('reports-heading')?.scrollIntoView?.();
+        }}
+          aria-current={!exploring && path === '/' ? 'page' : undefined}><Icon name="reports" /></a>
+        {(path !== '/' || exploring) && <a href="#/new" aria-label="New report" onClick={() => setExploring(false)}
+          aria-current={!exploring && path === '/new' ? 'page' : undefined}><Icon name="plus" /></a>}
         <span className="vertical" aria-hidden="true">Verity</span>
       </nav>
       <div className="layout">
-        <main className="main-content">{page}</main>
-        <footer><ConnectionStatus /></footer>
+        <main className="main-content">
+          {/* Keep both kinds of manual draft mounted. Refresh the list on return. */}
+          <div className="workspace-page" hidden={exploring}>
+            <ManualSaveContext.Provider value={setManualSaving}>
+              {(!exploring || report || path === '/new') && page}
+            </ManualSaveContext.Provider>
+          </div>
+          {exploring && <Demo reports={demoReports}
+            onReport={(date, id) => setDemoReports((current) => new Map(current).set(date, id))}
+            onClose={() => switchDemo(false)} />}
+        </main>
+        <footer>
+          <ConnectionStatus />
+          <button className="quiet" aria-pressed={motion} onClick={() => setMotion(!motion)}>
+            <Icon name="motion" />Motion {motion ? 'on' : 'off'}
+          </button>
+        </footer>
       </div>
     </div>
   );

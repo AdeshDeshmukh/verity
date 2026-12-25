@@ -1,5 +1,5 @@
 import { canonicalJson } from '../../server/src/canonical-json.js';
-import type { ReportInput, VerificationInput } from '../../server/src/report-input.js';
+import type { DemoParameters, DemoPreview, ReportInput, VerificationInput } from '../../server/src/report-input.js';
 import type { RunEvidence } from '../../server/src/evidence.js';
 
 export type Report = ReportInput & { id: string; createdAt: string; updatedAt: string };
@@ -40,11 +40,11 @@ export function errorMessage(error: unknown): string {
 
 type RequestOptions = {
   signal?: AbortSignal;
-  post?: { key: 'report' | 'verification'; body: unknown; idempotencyKey?: string };
+  post?: { key: 'report' | 'verification'; body: unknown; idempotencyKey?: string } | { key: 'preview'; body: DemoParameters };
 };
 
 async function request<T>(path: string, { signal, post }: RequestOptions = {}): Promise<T> {
-  const save = post;
+  const save = post?.key === 'preview' ? undefined : post;
   const deadline = AbortSignal.timeout(5000);
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const headers = new Headers({ 'Content-Type': 'application/json' });
@@ -118,7 +118,7 @@ export async function getReport(id: string, signal: AbortSignal) {
 }
 
 export async function createVerification(
-  id: string, body: ManualVerificationInput | { mode: 'demo'; candidateVariant: 'incomplete' | 'correct' },
+  id: string, body: ManualVerificationInput | { mode: 'demo'; candidateVariant: DemoParameters['candidateVariant'] },
   signal?: AbortSignal, idempotencyKey?: string,
 ) {
   const result = await request<{ verification: Verification }>(`/api/reports/${encodeURIComponent(id)}/verifications`, {
@@ -145,5 +145,15 @@ export async function getVerification(id: string, signal: AbortSignal) {
   const saved = result.verification;
   if (saved?.id !== id.toLowerCase() || !saved.reportId || saved.reportSnapshot?.id !== saved.reportId ||
     !Array.isArray(saved.comparison?.rows)) throw new Error('Could not load the requested verification. Try again.');
+  return result;
+}
+
+export async function previewDemo(body: DemoParameters, signal: AbortSignal) {
+  const result = await request<DemoPreview>('/api/demo/run', { signal, post: { key: 'preview', body } });
+  if (result.source !== 'computed-demo' || result.demo?.endDate !== body.endDate ||
+    result.demo.candidateVariant !== body.candidateVariant ||
+    !Array.isArray(result.comparison?.rows) || !Array.isArray(result.plan?.scenarios)) {
+    throw new Error('The preview does not match your selection. Try again.');
+  }
   return result;
 }

@@ -1,0 +1,23 @@
+.reviewhead, .previewbar, .summary, .marks, .spread, .seg {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+}
+.reviewhead, .previewbar { border: 0; min-width: 0; }
+.reviewhead label, .seg label { display: inline-flex; align-items: center; gap: .4rem; }
+.seg input { width: auto; }
+.block, .metric { background: white; border-radius: 1rem; padding: 1rem; margin: .5rem 0; }
+.metric { flex: 1 1 18rem; }
+.matrix { overflow: auto; }
+.num { font-size: 2rem; }
+.marks button { padding: .5rem; min-height: 2.5rem; }
+.marks i { display: block; }
+.linked, .matrix tr:focus-within { outline: 2px solid currentColor; }
+.sr-only { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.reviewhead .subtitle { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.reviewhead .date { flex-wrap: wrap; }
+.reviewhead .date input { width: auto; }
+.marks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .25rem; }
+.marks .col { min-width: 0; padding: .3rem; }

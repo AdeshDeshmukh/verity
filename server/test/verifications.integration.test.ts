@@ -302,6 +302,31 @@ describe('reports and saved snapshots with MongoDB', () => {
     expect(await db.collection('verifications').countDocuments()).toBe(3);
   });
 
+  it('keeps preview and reset read-only and reopens exactly the explicitly saved result', async () => {
+    const db = await session.database.getDb();
+    const counts = () => Promise.all(['reports', 'verifications'].map((name) => db.collection(name).countDocuments()));
+    const preview = async (date: string, candidateVariant: string) =>
+      (await session.api.post('/api/demo/run').send({ endDate: date, candidateVariant }).expect(200)).body;
+    const first = await preview(endDate, 'incomplete');
+    await preview('2026-10-01', 'correct');
+    expect(await preview(endDate, 'incomplete')).toEqual(first);
+    expect(await counts()).toEqual([0, 0]);
+    const report = await session.api.post(reportsPath).send({ mode: 'demo', endDate }).expect(201);
+    const list = await session.api.get(reportsPath).expect(200);
+    expect(list.body.reports[0].title).toContain(endDate);
+    for (const candidateVariant of ['incomplete', 'correct']) {
+      const { plan, ...result } = await preview(endDate, candidateVariant);
+      const saved = await session.api.post(`${report.headers.location}/verifications`)
+        .send({ mode: 'demo', candidateVariant }).expect(201);
+      const { body } = await session.api.get(saved.headers.location).expect(200);
+      expect(body.verification).toMatchObject({ ...result, reportSnapshot: plan });
+    }
+    await preview('2026-10-01', 'incomplete');
+    expect(await preview(endDate, 'incomplete')).toEqual(first);
+    expect(await counts()).toEqual([1, 2]);
+    expect((await session.api.get(report.headers.location)).body.report).toEqual(report.body.report);
+  });
+
   it('creates a manual report, lists it, and returns the same report on read', async () => {
     await session.api.get(reportsPath).expect(200, { reports: [] });
     const created = await session.api.post(reportsPath).send(manualReport()).expect(201);
