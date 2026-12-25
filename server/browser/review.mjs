@@ -267,3 +267,44 @@ test('returning from a demo save refreshes history without losing a manual draft
   await reports.click();
   await page.getByRole('heading', { name: 'Saved reports' }).waitFor();
 });
+
+test('page through both histories by keyboard and recover an older pending snapshot', async t => {
+  const { page } = await startWorkspace(t);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const create = async (url, data, headers) => {
+    const response = await page.request.post(url, { data, headers });
+    assert.equal(response.status(), 201);
+    return response.json();
+  };
+  const { report } = await create('/api/reports', { mode: 'demo', endDate: '2026-09-01' });
+  const path = '/api/reports/' + report.id + '/verifications';
+  const { verification } = await create(path, { mode: 'demo', candidateVariant: 'incomplete' },
+    { 'Idempotency-Key': randomUUID(), 'Verity-Recovery': 'pending' });
+  for (let day = 2; day <= 26; day++) {
+    await create('/api/reports', { mode: 'demo', endDate: '2026-09-' + String(day).padStart(2, '0') });
+    await create(path, { mode: 'demo', candidateVariant: 'correct' });
+  }
+  await page.goto('/');
+  for (const [kind, id] of [['reports', report.id], ['verifications', verification.id]]) {
+    const more = button('Load more ' + kind);
+    await more.waitFor();
+    const links = page.locator(`a[href^="#/${kind}/"]`);
+    assert.equal(await links.count(), 25);
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await more.waitFor({ state: 'detached' });
+    assert.equal(await links.count(), 26);
+    const oldest = page.locator(`a[href="#/${kind}/${id}"]`);
+    await oldest.and(page.locator(':focus')).waitFor();
+    assert.equal(await page.locator('html').evaluate(root => root.scrollWidth), viewport.width);
+    if (kind === 'reports') await oldest.click();
+  }
+  await button('Pending only').click();
+  await button('Show all').waitFor();
+  assert.equal(await page.locator('a[href^="#/verifications/"]').count(), 1);
+  await button('Confirm save').click();
+  await page.getByText('Save confirmed').waitFor();
+  await button('Show all').click();
+  await button('Pending only').click();
+  await page.getByText('No saves awaiting confirmation.').waitFor();
+});

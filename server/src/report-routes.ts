@@ -2,6 +2,7 @@ import { Router, type Request } from 'express';
 import { mongo } from 'mongoose';
 import { z } from 'zod';
 import { ComparisonInputError } from './compare.js';
+import { historyPage, historyQuery } from './history.js';
 import { formatMarkdown } from './markdown.js';
 import { parseVerification, prepareReport, prepareVerification } from './report-input.js';
 import type { ReportStore } from './report-store.js';
@@ -37,15 +38,19 @@ export function createReportRouter(store: ReportStore) {
     response.location(`/api/reports/${report.id}`).status(201).json({ report });
   });
 
-  router.get('/reports', async (_request, response) => {
-    response.json({ reports: await store.listReports() });
+  router.get('/reports', async (request, response) => {
+    const query = historyQuery(request.query);
+    const { items, nextCursor } = historyPage(await store.listReports(query), query.scope);
+    response.json({ reports: items, nextCursor });
   });
 
   router.get('/reports/:id', async (request, response) => {
     const id = parseId(request.params.id);
+    const query = historyQuery(request.query, id.toHexString());
     const report = await store.findReport(id);
     if (!report) throw new RecordNotFoundError('Report not found.');
-    response.json({ report, verifications: await store.listVerifications(id) });
+    const { items, nextCursor } = historyPage(await store.listVerifications(id, query), query.scope);
+    response.json({ report, verifications: items, nextCursor });
   });
 
   router.post('/reports/:id/verifications', async (request, response) => {

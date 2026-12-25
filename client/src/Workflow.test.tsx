@@ -963,3 +963,63 @@ it('keeps the form and recheck flags through a failed refresh and a retry', asyn
   expect(revision.value).toBe('retest');
   expect(screen.getByRole('button', { name: 'Confirm result for S1' })).toBeTruthy();
 });
+
+it('retries a failed page without losing the first report and can find an older pending save', async () => {
+  setPath('/');
+  const older = { ...report, id: verificationId, title: 'Older report', pending: true };
+  let attempts = 0;
+  mockApi((path, init) => {
+    if (init?.method === 'PUT') return new Response(null, { status: 204 });
+    if (path === '/api/reports?cursor=page2' && ++attempts === 1) {
+      return Response.json({ message: 'Try later' }, { status: 503 });
+    }
+    if (path === '/api/reports') return Response.json({ reports: [report], nextCursor: 'page2' });
+    if (path === '/api/reports?pending=true' || path === '/api/reports?cursor=page2') {
+      return Response.json({ reports: [older] });
+    }
+    throw new Error('Unexpected history URL');
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Load more reports' }));
+  await screen.findByText('Try later');
+  expect(screen.getByText(report.title)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Load more reports' }));
+  await screen.findByText(older.title);
+  expect(screen.getAllByText(report.title)).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Load more reports' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Pending only' }));
+  await screen.findByRole('button', { name: 'Show all' });
+  expect(screen.queryByText(report.title)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm save' }));
+  await screen.findByText('Save confirmed');
+  fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+  await screen.findByText(report.title);
+});
+
+it('preserves the edited form when paging verification history and cancels stale pages on refresh', async () => {
+  setPath('/reports/' + reportId);
+  let finish!: (value: Response) => void;
+  let signal: AbortSignal | null | undefined;
+  let reads = 0;
+  const row = { id: verificationId, originalRevision: 'a', candidateRevision: 'b', createdAt: timestamp, verdict: 'verified' };
+  mockApi((path, init) => {
+    if (path === '/api/demo/run') return Response.json(prepareDemoPreview(JSON.parse(String(init?.body))));
+    if (path.endsWith('?cursor=older')) {
+      signal = init?.signal;
+      return new Promise(resolve => { finish = resolve; });
+    }
+    return ++reads === 1 ? Response.json({ report, verifications: [row], nextCursor: 'older' })
+      : Response.json({ report, verifications: [{ ...row, candidateRevision: 'fresh' }] });
+  });
+  render(<App />);
+  await fillVerification();
+  fireEvent.click(screen.getByRole('button', { name: 'Load more verifications' }));
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Load more verifications' }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Explore demo' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Back to workspace' }));
+  await screen.findByText('a → fresh');
+  await act(async () => finish(Response.json({ report, verifications: [{ ...row, id: reportId, candidateRevision: 'stale' }] })));
+  expect(signal?.aborted).toBe(true);
+  expect(screen.queryByText('a → stale')).toBeNull();
+  expect(screen.getByDisplayValue('after')).toBeTruthy();
+});

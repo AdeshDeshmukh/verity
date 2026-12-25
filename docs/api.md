@@ -11,8 +11,8 @@ Use the local Express base URL `http://127.0.0.1:4000` by default. Vite proxies 
 | GET | `/api/health` | Check MongoDB connectivity | 200 `{"status":"ok","database":"ready"}` | 503 |
 | POST | `/api/demo/run` | Preview an end date and candidate variant | 200 plan, demo parameters, source, runs and comparison, no saved ID | 400, 413 |
 | POST | `/api/reports` | Create a manual plan or a demo report by date | 201 `{report}` and Location | 400, 409, 413, 503 |
-| GET | `/api/reports` | List report summaries, newest first | 200 `{reports}` | 503 |
-| GET | `/api/reports/:id` | Load plan and verification summaries | 200 `{report, verifications}` | 400, 404, 503 |
+| GET | `/api/reports` | List report summaries, newest first | 200 `{reports, nextCursor?}` | 400, 503 |
+| GET | `/api/reports/:id` | Load plan and verification summaries | 200 `{report, verifications, nextCursor?}` | 400, 404, 503 |
 | POST | `/api/reports/:id/verifications` | Submit two manual runs or a bundled variant for this report | 201 `{verification}` and Location | 400, 404, 409, 413, 503 |
 | GET | `/api/verifications/:id` | Reopen a snapshot | 200 `{verification}` | 400, 404, 503 |
 | GET | `/api/verifications/:id/markdown` | Format the saved snapshot | 200 UTF-8 `text/markdown`, Content-Location and no-store | 400, 404, 503 |
@@ -20,6 +20,16 @@ Use the local Express base URL `http://127.0.0.1:4000` by default. Vite proxies 
 | PUT | `/api/verifications/:id/acknowledgement` | Confirm receipt of a verification, no body | 204, empty | 400, 404, 503 |
 
 Braces in the table name response fields. Both list endpoints return summaries ordered by creation time and then ID, descending. An unconfirmed manual report or verification may include `pending: true` in its summary.
+
+## History pages
+
+Both history routes return up to 25 summaries. When `nextCursor` is present, pass it unchanged as the URL-encoded `cursor` query parameter on the same route. Stop when the field is absent. A report detail response includes the plan on each page.
+
+- `GET /api/reports?pending=true` lists manual reports awaiting confirmation. The permanent demo recovery key never counts as pending.
+- `GET /api/reports/:id?pending=true` lists unconfirmed snapshots for that report.
+- To continue a filtered history, keep `pending=true` and append `&cursor=…`. Omit both parameters to refresh the newest entries.
+
+Malformed or repeated cursors, a different parent or filter, and unsupported `pending` values return HTTP 400. A cursor is a position in the ordered history. Newer saves appear on refresh. Pending entries can disappear after confirmation.
 
 ## Try a preview
 

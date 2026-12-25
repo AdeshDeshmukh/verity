@@ -226,6 +226,7 @@ See [Contributing](CONTRIBUTING.md) for the checks to run and how to sign off ea
 - **Input.** Reports and previews accept up to 256 KiB. Paired verifications accept 1 MiB. Use unique keys within each JSON object. Use **Text** for identifiers and literal digits. JSON preserves typed values such as `false` and `null` and rejects unsafe or lossy numbers. [Input limits](docs/api.md#validation-limits)
 - **Connection.** If the API port is busy, change `PORT` and restart both processes. If MongoDB is unavailable, check its address, start the service, then choose **Retry connection** and **Retry loading**. The demo preview needs only Express.
 - **Drafts.** Returning from the demo refreshes the report history and keeps the form open. Verity asks before leaving an edited form. Reload and tab-close prompts depend on the browser. Drafts stay in memory and can still be lost if the tab closes.
+- **Long histories.** Use **Load more** for the next 25 reports or verifications. **Pending only** finds saves awaiting confirmation across the full history. [See the controls](docs/walkthrough.md#long-histories)
 - **Interrupted save.** For **Save outcome unknown**, check history in a new tab before retrying the same inputs. For **Confirmation failed**, use **Retry confirmation** or **Confirm save** in history. Identical pending submissions can share one record. [Recovery details](docs/architecture.md#recovery)
 - **Clipboard.** If copying fails, the preview text is selected for manual copying with Ctrl+C or ⌘C.
 

@@ -120,6 +120,12 @@ Each run carries its definitions, observations, dataset, environment and ordered
 
 One document contains everything needed for a review. This duplicates small report definitions but avoids joins and recomputation when reopening or exporting. The API offers no evidence update or delete routes. Receipt metadata can change. Someone with direct database access could edit documents. There is no tamper-proof archive, multi-document transaction or guarantee of a consistent point-in-time view across separate list reads.
 
+The [history queries](../server/src/history.ts) order summaries by `createdAt` and `_id` descending. The cursor resumes strictly after the last returned pair. This handles equal timestamps and newer inserts without counting or skipping previous rows. The [store](../server/src/report-store.ts) reads at most 26 summaries per page and returns up to 25. The extra row indicates whether another page exists.
+
+On first read, the store creates `{ createdAt: -1, _id: -1 }` for reports and `{ reportId: 1, createdAt: -1, _id: -1 }` for verifications. Partial indexes support pending-only reads on manual reports and unconfirmed snapshots. These indexes add first-read and write costs. Existing records need no migration.
+
+[SavedHistory](../client/src/SavedHistory.tsx) appends older entries on demand. A failed page leaves the visible rows and cursor available for retry. A successful refresh replaces the list and cancels any outstanding page request while the draft form stays mounted.
+
 ## Recovery
 
 The browser gives a save a UUID v4 and requests pending recovery. The store keeps the bound keys in `idempotencyKey` and a temporary matching fingerprint in `recoveryKey`. Neither appears in the public saved object. Old scalar keys can still match. The fingerprint is SHA-256 of [canonical JSON](../server/src/canonical-json.ts) for the validated report, the manual pair or the demo parameters. Object field order is ignored. Array order and JSON types matter.
@@ -129,7 +135,7 @@ The browser gives a save a UUID v4 and requests pending recovery. The store keep
 | `reports` | `{ idempotencyKey: 1 }` and `{ recoveryKey: 1 }` |
 | `verifications` | `{ reportId: 1, idempotencyKey: 1 }` and `{ reportId: 1, recoveryKey: 1 }` |
 
-Each index includes only documents where its receipt field exists. This permits older and unkeyed records. The default `_id` index handles ID lookups. There is no pagination or dedicated time-sort index. For larger histories, measure the list queries before changing the schema.
+Each index includes only documents where its receipt field exists. This permits older and unkeyed records. The default `_id` index handles ID lookups.
 
 - **Two submissions overlap.** A single-document upsert matches the pending fingerprint, sets evidence only on insertion and adds the UUID to a set. This binds a retry before confirmation can remove the pending match. On a duplicate-key error the fallback looks up only the bound UUID in scope. A different validated input under that UUID returns 409.
 - **The POST reply is lost.** [The client](../client/src/report-api.ts) treats a timeout, connection loss, server error or inconsistent success as uncertain. It never automatically repeats the POST. Check history first. Retrying unchanged inputs can find an unconfirmed record from a fresh tab without browser storage. A bound UUID still retrieves its original result after confirmation.

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mongo } from 'mongoose';
 import { canonicalJson } from './canonical-json.js';
+import { historyOrder, type HistoryQuery, pageSize } from './history.js';
 import type { Database } from './db.js';
 import type { ReportInput, VerificationInput } from './report-input.js';
 
@@ -22,7 +23,7 @@ function unique(field: keyof Receipt) {
   return { unique: true, partialFilterExpression: { [field]: { $exists: true } } };
 }
 
-// Share initialization across concurrent saves and allow a retry after an outage.
+// Share initialization across concurrent requests and allow a retry after an outage.
 function ensureIndexes(create: () => Promise<unknown>) {
   let ready: Promise<unknown> | undefined;
   return () => ready ??= create().catch((error) => {
@@ -78,6 +79,21 @@ export function createReportStore(getDb: Database['getDb']) {
     return (await getDb()).collection<VerificationDocument & Receipt>('verifications');
   }
 
+  // Build these on the first read, including workspaces created before pagination.
+  const pendingReport = { mode: 'manual' as const, recoveryKey: { $exists: true } };
+  const pendingVerification = { recoveryKey: { $exists: true } };
+  const ensureReportHistory = ensureIndexes(async () => {
+    const collection = await reports();
+    await collection.createIndex(historyOrder);
+    await collection.createIndex({ mode: 1, ...historyOrder }, { partialFilterExpression: pendingReport });
+  });
+  const ensureVerificationHistory = ensureIndexes(async () => {
+    const collection = await verifications();
+    await collection.createIndex({ reportId: 1, ...historyOrder });
+    await collection.createIndex({ reportId: 1, ...historyOrder, recoveryKey: 1 },
+      { partialFilterExpression: pendingVerification });
+  });
+
   const ensureReportKeys = ensureIndexes(async () => {
     const collection = await reports();
     await collection.createIndex({ idempotencyKey: 1 }, unique('idempotencyKey'));
@@ -111,10 +127,12 @@ export function createReportStore(getDb: Database['getDb']) {
       if (options && canonicalJson(input) !== canonicalJson(original)) throw new IdempotencyConflict();
       return { id, createdAt, updatedAt, ...original };
     },
-    async listReports() {
-      const documents = await (await reports()).find({}, {
+    async listReports({ before, pending }: HistoryQuery) {
+      await ensureReportHistory();
+      const filter = { ...before, ...(pending && pendingReport) };
+      const documents = await (await reports()).find(filter, {
         projection: { mode: 1, project: 1, title: 1, createdAt: 1, recoveryKey: 1 },
-      }).sort({ createdAt: -1, _id: -1 }).toArray();
+      }).sort(historyOrder).limit(pageSize + 1).toArray();
       return documents.map(({ _id, mode, project, title, createdAt, recoveryKey }) => ({
         id: _id.toHexString(), mode, project, title, createdAt,
         ...(mode === 'manual' && recoveryKey && { pending: true }),
@@ -124,11 +142,13 @@ export function createReportStore(getDb: Database['getDb']) {
       const document = await (await reports()).findOne({ _id: id });
       return document && reportView(document);
     },
-    async listVerifications(reportId: ObjectId) {
-      return (await verifications()).find({ reportId }, {
+    async listVerifications(reportId: ObjectId, { before, pending }: HistoryQuery) {
+      await ensureVerificationHistory();
+      const filter = { reportId, ...before, ...(pending && pendingVerification) };
+      return (await verifications()).find(filter, {
         projection: { source: 1, createdAt: 1, 'comparison.verdict': 1, 'original.revision': 1,
           'candidate.revision': 1, recoveryKey: 1 },
-      }).sort({ createdAt: -1, _id: -1 }).map(
+      }).sort(historyOrder).limit(pageSize + 1).map(
         ({ _id, source, createdAt, comparison, original, candidate, recoveryKey }) => ({
           id: _id.toHexString(), source, createdAt, verdict: comparison.verdict,
           originalRevision: original.revision, candidateRevision: candidate.revision,

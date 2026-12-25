@@ -21,6 +21,8 @@ type VerificationSummary = Pick<Verification, 'id' | 'source' | 'createdAt'> & {
   candidateRevision: string;
 };
 
+export type HistoryEntry = ReportSummary | VerificationSummary;
+
 class ApiError extends Error {
   constructor(message: string, readonly fields: string[]) {
     super(message);
@@ -95,8 +97,19 @@ async function request<T>(path: string, { signal, post }: RequestOptions = {}): 
   }
 }
 
-export async function listReports(signal?: AbortSignal) {
-  const result = await request<{ reports: ReportSummary[] }>('/api/reports', { signal });
+type HistoryOptions = { pending?: boolean; cursor?: string };
+
+function historyPath(path: string, options?: HistoryOptions) {
+  const params = new URLSearchParams();
+  if (options?.pending) params.set('pending', 'true');
+  if (options?.cursor) params.set('cursor', options.cursor);
+  return params.size ? path + '?' + params : path;
+}
+
+export async function listReports(signal?: AbortSignal, options?: HistoryOptions) {
+  const result = await request<{ reports: ReportSummary[]; nextCursor?: string }>(
+    historyPath('/api/reports', options), { signal },
+  );
   if (!Array.isArray(result.reports)) throw new Error('Could not load saved reports. Try again.');
   return result;
 }
@@ -112,9 +125,9 @@ export async function createReport(
   return result;
 }
 
-export async function getReport(id: string, signal: AbortSignal) {
-  const result = await request<{ report: Report; verifications: VerificationSummary[] }>(
-    `/api/reports/${encodeURIComponent(id)}`, { signal },
+export async function getReport(id: string, signal: AbortSignal, options?: HistoryOptions) {
+  const result = await request<{ report: Report; verifications: VerificationSummary[]; nextCursor?: string }>(
+    historyPath(`/api/reports/${encodeURIComponent(id)}`, options), { signal },
   );
   if (result.report?.id !== id.toLowerCase() || !Array.isArray(result.report.scenarios) ||
     !Array.isArray(result.verifications)) throw new Error('Could not load the requested report. Try again.');

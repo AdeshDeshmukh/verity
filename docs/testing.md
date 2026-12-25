@@ -2,6 +2,22 @@
 
 [Back to Verity](../README.md)
 
+## History pagination · issue #26
+
+A clean copy with the pagination changes passed **230 distinct tests** on 26 December 2026. The run used Node.js 26.5.0, MongoDB 8.2.1 and Chromium 153.0.8010.12. It included 97 client, 89 server and HTTP, 39 MongoDB integration and 5 browser tests. The DCO checker tests, lint, strict test type checks, both builds and both time-zone reruns passed. Client and server line coverage reached 94.12% and 96.02%. All four metrics cleared 85% in both workspaces.
+
+**Scale check.** Each collection held 2,000 synthetic records based on the September 30 demo and its incomplete fix. Each verification belonged to one report. The measurements compare uncompressed JSON response sizes against `299dc66`. Verification responses include the parent report. The document counts come from MongoDB execution statistics for the corresponding first-page sort and limit.
+
+| History | Previous response | First page | Documents examined before → after |
+| --- | ---: | ---: | ---: |
+| Reports | 350,013 bytes | 4,454 bytes | 2,000 → 26 |
+| Verifications | 407,445 bytes | 6,603 bytes | 2,000 → 26 |
+
+The first page returns 25 summaries and checks one extra row for a continuation. These measurements describe payload size and query work. They do not measure end-to-end latency or index build time.
+
+- [MongoDB regressions](../server/test/verifications.integration.test.ts) traverse two pages with tied timestamps, a newer insert between reads and a pending acknowledgement at the boundary. [HTTP tests](../server/test/report-errors.test.ts) reject invalid options before storage access.
+- [React tests](../client/src/Workflow.test.tsx) retry a failed page, filter pending saves and ignore a delayed page after a refresh with an edited draft. [Chromium](../server/browser/review.mjs) checks both lists at 390 px, keyboard focus on the first added link and confirmation of a pending snapshot beyond page one.
+
 ## Clean installation
 
 **215 distinct tests passed, with no failures or skips.** This local run used the application and lockfile from [`7f2052a`](https://github.com/AdeshDeshmukh/verity/commit/7f2052a802c7acb02d6cf2134106ea58c7b7f31e) with the documentation prepared for PR #20. The [earlier CI run](https://github.com/AdeshDeshmukh/verity/actions/runs/51823477537) belongs to PR #19.

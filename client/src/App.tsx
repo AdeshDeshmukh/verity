@@ -8,13 +8,13 @@ import { Icon } from './Icon';
 import { Welcome } from './Welcome';
 import { ReportForm } from './ReportForm';
 import { Review } from './Review';
-import { verdictLabels } from '../../server/src/review.js';
+import { SavedHistory } from './SavedHistory';
 import { RunForm } from './RunForm';
-import { acknowledge, type SaveKind, errorMessage, getReport, getVerification, listReports } from './report-api';
+import { errorMessage, getReport, getVerification, listReports } from './report-api';
 
 type Resource<T> =
   | { status: 'loading' }
-  | { status: 'ready'; data: T; refreshError?: string }
+  | { status: 'ready'; data: T; version: number; refreshError?: string }
   | { status: 'error'; message: string };
 
 function useResource<T>(load: (signal: AbortSignal) => Promise<T>, paused = false) {
@@ -25,7 +25,12 @@ function useResource<T>(load: (signal: AbortSignal) => Promise<T>, paused = fals
     if (paused) return;
     const controller = new AbortController();
     load(controller.signal).then(
-      (data) => { if (!controller.signal.aborted) setState({ status: 'ready', data }); },
+      (data) => {
+        if (controller.signal.aborted) return;
+        setState(previous => ({
+          status: 'ready', data, version: previous.status === 'ready' ? previous.version + 1 : 1,
+        }));
+      },
       (error) => {
         if (controller.signal.aborted) return;
         const message = errorMessage(error);
@@ -52,25 +57,6 @@ function Loading({ state, retry }: { state: Resource<unknown>; retry(): void }) 
   return <p className="panel" role="status">Loading…</p>;
 }
 
-function PendingSave({ kind, id }: { kind: SaveKind; id: string }) {
-  const [state, setState] = useState<'pending' | 'sending' | 'confirmed' | 'error'>('pending');
-  async function confirm() {
-    setState('sending');
-    try {
-      await acknowledge(kind, id);
-      setState('confirmed');
-    } catch {
-      setState('error');
-    }
-  }
-  if (state === 'confirmed') return <span role="status">Save confirmed</span>;
-  return <div className="callout">
-    {state === 'error' ? 'Confirmation failed. Your save is still here.' : 'Saved, awaiting confirmation.'}
-    {' '}Confirm before saving a separate copy with identical inputs.
-    <button type="button" disabled={state === 'sending'} onClick={() => void confirm()}>Confirm save</button>
-  </div>;
-}
-
 function Home({ onExplore, disabled }: { onExplore(): void; disabled: boolean }) {
   const { state, retry } = useResource(listReports);
   return (
@@ -81,14 +67,8 @@ function Home({ onExplore, disabled }: { onExplore(): void; disabled: boolean })
           <h2 tabIndex={-1} id="reports-heading">Saved reports</h2>
           <a className="primary-link" href="#/new"><Icon name="plus" />New report</a>
         </div>
-        {state.status !== 'ready' ? <Loading state={state} retry={retry} /> : (
-          state.data.reports.length === 0 ? <p className="muted">No reports yet. Create a report to record your first comparison.</p> :
-            <ul className="link-list">{state.data.reports.map((report) => (
-              <li key={report.id}><a href={`#/reports/${report.id}`}>{report.title}</a>
-                <span className="muted">{report.project} · <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString()}</time></span>
-                {report.pending && <PendingSave kind="reports" id={report.id} />}</li>
-            ))}</ul>
-        )}
+        {state.status !== 'ready' ? <Loading state={state} retry={retry} />
+          : <SavedHistory key={state.version} initial={state.data} />}
       </section>
     </>
   );
@@ -101,7 +81,7 @@ function ReportPage({ id, exploring, onEdit, onSaved }: {
   // Returning from the demo revalidates history while the keyed form stays mounted.
   const { state, retry } = useResource(load, exploring);
   if (state.status !== 'ready') return <Loading state={state} retry={retry} />;
-  const { report, verifications } = state.data;
+  const { report } = state.data;
   return (
     <>
       <section className="panel">
@@ -120,12 +100,7 @@ function ReportPage({ id, exploring, onEdit, onSaved }: {
           History may be out of date. {state.refreshError}
           <button type="button" onClick={retry}>Refresh history</button>
         </div>}
-        {verifications.length === 0 ? <p className="muted">No verifications saved for this report.</p> :
-            <ul className="link-list">{verifications.map(({ id, verdict, originalRevision, candidateRevision, createdAt, pending }) => (
-            <li key={id}><a href={`#/verifications/${id}`}>{originalRevision} → {candidateRevision}</a>
-              <span className="muted">{verdictLabels[verdict]} · <time dateTime={createdAt}>{new Date(createdAt).toLocaleString()}</time></span>
-              {pending && <PendingSave kind="verifications" id={id} />}</li>
-          ))}</ul>}
+        <SavedHistory key={state.version} initial={state.data} />
       </section>
       <RunForm key={id} report={report} onEdit={onEdit} onSaved={onSaved} />
     </>

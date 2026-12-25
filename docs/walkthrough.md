@@ -44,6 +44,16 @@ The original snapshot still shows the regression after saving the correction. Th
 
 ![Read-only incomplete fix snapshot showing S5 still regressed and the Export Markdown action](screenshots/saved-review.png)
 
+### Long histories
+
+When a history exceeds 25 entries, choose **Load more reports** or **Load more verifications**. Keyboard focus moves to the first newly loaded link.
+
+![Load more reports after the first 25 summaries](screenshots/pagination.png)
+
+Choose **Pending only** to find unconfirmed saves, even on older pages. Confirm a save here without submitting another copy. **Show all** returns to the newest entries.
+
+![A single pending report with Confirm save and Show all](screenshots/pending.png)
+
 ## Share the evidence
 
 Choose **Export Markdown**. Check the [complete generated text](example-verification.md) before using **Copy Markdown**. The IDs in this example belong to the disposable capture database.
