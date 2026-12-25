@@ -1,0 +1,33 @@
+{
+  "name": "verity",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compare bug reproduction results across revisions and share the evidence in a pull request.",
+  "license": "MIT",
+  "engines": {
+    "node": "^22.18.0 || >=24"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names api,web \"npm run dev -w @verity/server\" \"npm run dev -w @verity/client\"",
+    "build": "npm run build --workspaces",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^9.2.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "globals": "^16.5.0",
+    "playwright": "1.66.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.48.0"
+  },
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "fsevents": false
+  }
+}
