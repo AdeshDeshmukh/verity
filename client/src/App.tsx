@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ConnectionStatus } from './ConnectionStatus';
 import { Icon } from './Icon';
 import { ReportForm } from './ReportForm';
+import { Review } from './Review';
 import { verdictLabels } from '../../server/src/review.js';
 import { RunForm } from './RunForm';
 import { acknowledge, type SaveKind, errorMessage, getReport, getVerification, listReports } from './report-api';
@@ -115,11 +116,7 @@ function VerificationPage({ id }: { id: string }) {
   const load = useCallback((signal: AbortSignal) => getVerification(id, signal), [id]);
   const { state, retry } = useResource(load);
   return state.status === 'ready'
-    ? <section className="panel">
-        <h1>Saved verification</h1>
-        <p>{verdictLabels[state.data.verification.comparison.verdict]}</p>
-        <a href={`#/reports/${state.data.verification.reportId}`}>Back to report</a>
-      </section>
+    ? <Review verification={state.data.verification} />
     : <Loading state={state} retry={retry} />;
 }
 
