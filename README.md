@@ -225,7 +225,7 @@ See [Contributing](CONTRIBUTING.md) for the checks to run and how to sign off ea
 - **Scope.** One local user, no sign-in or access controls. Verity accepts contributor observations and runs the bundled demo only. Verification covers the recorded scenarios. Review exports for private details before sharing. There is no automatic redaction.
 - **Input.** Each JSON request is limited to 256 KiB. Use **Text** for identifiers and literal digits. JSON preserves typed values such as `false` and `null` and rejects unsafe or lossy numbers. [Input limits](docs/api.md#validation-limits)
 - **Connection.** If the API port is busy, change `PORT` and restart both processes. If MongoDB is unavailable, check its address, start the service, then choose **Retry connection** and **Retry loading**. The demo preview needs only Express.
-- **Drafts.** Opening the demo and returning with **Back to workspace** preserves a form. Leaving its route, reloading or closing the tab can discard unsent edits.
+- **Drafts.** Returning from the demo refreshes the report history and keeps the form open. Verity asks before leaving an edited form. Reload and tab-close prompts depend on the browser. Drafts stay in memory and can still be lost if the tab closes.
 - **Interrupted save.** For **Save outcome unknown**, check history in a new tab before retrying the same inputs. For **Confirmation failed**, use **Retry confirmation** or **Confirm save** in history. Identical pending submissions can share one record. [Recovery details](docs/architecture.md#recovery)
 - **Clipboard.** If copying fails, the preview text is selected for manual copying with Ctrl+C or ⌘C.
 

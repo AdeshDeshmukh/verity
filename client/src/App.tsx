@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ConnectionStatus } from './ConnectionStatus';
+import { useDraftGuard } from './useDraftGuard';
 import { ManualSaveContext } from './useSave';
 import { Demo } from './Demo';
 import { Icon } from './Icon';
@@ -13,24 +14,32 @@ import { acknowledge, type SaveKind, errorMessage, getReport, getVerification, l
 
 type Resource<T> =
   | { status: 'loading' }
-  | { status: 'ready'; data: T }
+  | { status: 'ready'; data: T; refreshError?: string }
   | { status: 'error'; message: string };
 
-function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
+function useResource<T>(load: (signal: AbortSignal) => Promise<T>, paused = false) {
   const [state, setState] = useState<Resource<T>>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (paused) return;
     const controller = new AbortController();
     load(controller.signal).then(
       (data) => { if (!controller.signal.aborted) setState({ status: 'ready', data }); },
-      (error) => { if (!controller.signal.aborted) setState({ status: 'error', message: errorMessage(error) }); },
+      (error) => {
+        if (controller.signal.aborted) return;
+        const message = errorMessage(error);
+        // A failed history refresh must never unmount an edited verification.
+        setState(previous => previous.status === 'ready'
+          ? { ...previous, refreshError: message }
+          : { status: 'error', message });
+      },
     );
     return () => controller.abort();
-  }, [load, attempt]);
+  }, [load, attempt, paused]);
 
   return { state, retry: () => {
-    setState({ status: 'loading' });
+    setState(previous => previous.status === 'ready' ? previous : { status: 'loading' });
     setAttempt((value) => value + 1);
   } };
 }
@@ -85,9 +94,12 @@ function Home({ onExplore, disabled }: { onExplore(): void; disabled: boolean })
   );
 }
 
-function ReportPage({ id }: { id: string }) {
+function ReportPage({ id, exploring, onEdit, onSaved }: {
+  id: string; exploring: boolean; onEdit(): void; onSaved(id: string): void;
+}) {
   const load = useCallback((signal: AbortSignal) => getReport(id, signal), [id]);
-  const { state, retry } = useResource(load);
+  // Returning from the demo revalidates history while the keyed form stays mounted.
+  const { state, retry } = useResource(load, exploring);
   if (state.status !== 'ready') return <Loading state={state} retry={retry} />;
   const { report, verifications } = state.data;
   return (
@@ -104,6 +116,10 @@ function ReportPage({ id }: { id: string }) {
           <ol>{report.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
         </details>
         <h2>Saved verifications</h2>
+        {state.refreshError && <div role="alert">
+          History may be out of date. {state.refreshError}
+          <button type="button" onClick={retry}>Refresh history</button>
+        </div>}
         {verifications.length === 0 ? <p className="muted">No verifications saved for this report.</p> :
             <ul className="link-list">{verifications.map(({ id, verdict, originalRevision, candidateRevision, createdAt, pending }) => (
             <li key={id}><a href={`#/verifications/${id}`}>{originalRevision} → {candidateRevision}</a>
@@ -111,7 +127,7 @@ function ReportPage({ id }: { id: string }) {
               {pending && <PendingSave kind="verifications" id={id} />}</li>
           ))}</ul>}
       </section>
-      <RunForm key={id} report={report} onSaved={(savedId) => { window.location.hash = `/verifications/${savedId}`; }} />
+      <RunForm key={id} report={report} onEdit={onEdit} onSaved={onSaved} />
     </>
   );
 }
@@ -126,6 +142,11 @@ function VerificationPage({ id }: { id: string }) {
 
 export function App() {
   const [path, setPath] = useState(() => window.location.hash.slice(1) || '/');
+  const { edit, clear, canLeave, guardClick } = useDraftGuard();
+  function saved(next: string) {
+    clear();
+    window.location.hash = next;
+  }
   const [manualSaving, setManualSaving] = useState(false);
   const [exploring, setExploring] = useState(false);
   const [showReports, setShowReports] = useState(false);
@@ -166,25 +187,32 @@ export function App() {
   const [demoReports, setDemoReports] = useState<Map<string, string>>(() => new Map());
   useEffect(() => {
     const update = () => {
+      const next = window.location.hash.slice(1) || '/';
+      // Browser Back/Forward can change a hash without a sidebar click.
+      if (next !== path && !canLeave()) {
+        window.history.replaceState(window.history.state, '', '#' + path);
+        return;
+      }
       setExploring(false);
-      setPath(window.location.hash.slice(1) || '/');
+      setPath(next);
     };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
-  }, []);
+  }, [path, canLeave]);
 
   const report = /^\/reports\/([a-f0-9]{24})$/i.exec(path)?.[1];
   const verification = /^\/verifications\/([a-f0-9]{24})$/i.exec(path)?.[1];
   let page;
-  if (path === '/new') page = <ReportForm onCreated={(id) => { window.location.hash = `/reports/${id}`; }} />;
-  else if (report) page = <ReportPage key={report} id={report} />;
+  if (path === '/new') page = <ReportForm onEdit={edit} onCreated={id => saved(`/reports/${id}`)} />;
+  else if (report) page = <ReportPage key={report} id={report} exploring={exploring} onEdit={edit}
+    onSaved={id => saved(`/verifications/${id}`)} />;
   else if (verification) page = <VerificationPage key={verification} id={verification} />;
   else if (path === '/') page = <Home onExplore={() => switchDemo(true)} disabled={manualSaving} />;
   else page = <section className="panel"><h1>Page not found</h1><a href="#/">Return to reports</a></section>;
 
   return (
     <div className="workspace" data-motion={motion}>
-      <nav className="rail" aria-label="Workspace">
+      <nav className="rail" aria-label="Workspace" onClickCapture={event => guardClick(event, path)}>
         <a href="#/" className="logo" aria-label="Verity home" onClick={(event) => {
           if (exploring && path === '/') {
             event.preventDefault();

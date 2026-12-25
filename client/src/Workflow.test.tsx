@@ -278,6 +278,7 @@ describe('report workflow', () => {
   });
 
   it('ignores late confirmation success after leaving the report form', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     setPath('/new');
     let finish!: (response: Response) => void;
     const held = new Promise<Response>((resolve) => { finish = resolve; });
@@ -361,6 +362,7 @@ describe('report workflow', () => {
   });
 
   it('cancels the client wait when leaving a pending save and ignores a late acknowledgement', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     setPath('/new');
     let finish!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => { finish = resolve; });
@@ -382,6 +384,7 @@ describe('report workflow', () => {
   });
 
   it.each(['report', 'verification'])('respects navigation before %s save cleanup runs', async (kind) => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const creating = kind === 'report';
     setPath(creating ? '/new' : `/reports/${reportId}`);
     let finish!: (response: Response) => void;
@@ -897,4 +900,49 @@ describe('Markdown on a saved verification', () => {
     expect(original.textContent).toContain('ExpectedfalseActualfalse');
     expect(candidate.textContent).toContain('ExpectedNot recordedActualNot recordedPlanned expectedfalse');
   });
+});
+
+it('protects edits on departure, including hash navigation and reload, without prompting on clean forms', async () => {
+  setPath('/new');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  mockApi(() => Response.json({ reports: [] }));
+  render(<App />);
+  const unload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  expect(unload()).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Add scenario' }));
+  expect(unload()).toBe(false);
+  fireEvent.click(screen.getByRole('link', { name: 'Reports' }));
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(screen.getAllByLabelText('Scenario name')).toHaveLength(2);
+  setPath('/');
+  fireEvent(window, new Event('hashchange'));
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(window.location.hash).toBe('#/new');
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('link', { name: 'Reports' }));
+  await screen.findByText(/No reports yet/);
+  expect(confirm).toHaveBeenCalledTimes(3);
+  expect(unload()).toBe(true);
+});
+
+it('keeps the form and recheck flags through a failed refresh and a retry', async () => {
+  setPath(`/reports/${reportId}`);
+  let reads = 0;
+  mockApi((path, init) => {
+    if (path === '/api/demo/run') return Response.json(prepareDemoPreview(JSON.parse(String(init?.body))));
+    if (++reads === 2) return new Response(null, { status: 503 });
+    return Response.json({ report, verifications: [] });
+  });
+  render(<App />);
+  await fillVerification();
+  const revision = screen.getAllByLabelText<HTMLInputElement>('Revision')[1];
+  fill(revision, 'retest');
+  fireEvent.click(screen.getByRole('button', { name: 'Explore demo' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Back to workspace' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh history' }));
+  await vi.waitFor(() => expect(screen.queryByText(/History may be out of date/)).toBeNull());
+  expect(reads).toBe(3);
+  expect(screen.getAllByLabelText('Revision')[1]).toBe(revision);
+  expect(revision.value).toBe('retest');
+  expect(screen.getByRole('button', { name: 'Confirm result for S1' })).toBeTruthy();
 });

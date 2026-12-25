@@ -16,7 +16,7 @@ function emptyScenario(id: string): ScenarioDraft {
   };
 }
 
-export function ReportForm({ onCreated }: { onCreated(id: string): void }) {
+export function ReportForm({ onEdit, onCreated }: { onEdit(): void; onCreated(id: string): void }) {
   const formId = useId();
   const nextId = useRef(2);
   const [scenarios, setScenarios] = useState([emptyScenario('S1')]);
@@ -49,7 +49,7 @@ export function ReportForm({ onCreated }: { onCreated(id: string): void }) {
   return (
     <section className="panel">
       <h1>New report</h1>
-      <form onSubmit={(event) => { void submit(event); }}>
+      <form onChange={onEdit} onSubmit={(event) => { void submit(event); }}>
         <fieldset disabled={saving || !!confirmation} className="form-fields">
           <div className="field-grid">
             <label>Project<input name="project" required maxLength={100} /></label>
@@ -78,6 +78,7 @@ export function ReportForm({ onCreated }: { onCreated(id: string): void }) {
                 </select>
               </div>
               {scenarios.length > 1 && <button className="secondary" type="button" onClick={() => {
+                onEdit();
                 const remaining = scenarios.filter((row) => row.id !== scenario.id);
                 setScenarios(remaining);
                 if (targetId === scenario.id) setTargetId(remaining[0].id);
@@ -85,6 +86,7 @@ export function ReportForm({ onCreated }: { onCreated(id: string): void }) {
             </fieldset>
           ))}
           <button className="secondary" type="button" disabled={scenarios.length >= 100} onClick={() => {
+            onEdit();
             const scenario = emptyScenario(`S${nextId.current++}`);
             setScenarios((rows) => [...rows, scenario]);
           }}>Add scenario</button>
