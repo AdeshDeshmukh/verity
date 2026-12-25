@@ -78,7 +78,7 @@ function RunEditor({ name, run, scenarios, onChange }: {
   );
 }
 
-export function RunForm({ report, onSaved }: { report: Report; onSaved(id: string): void }) {
+export function RunForm({ report, onEdit, onSaved }: { report: Report; onEdit(): void; onSaved(id: string): void }) {
   const [original, setOriginal] = useState(() => newRun(report));
   const [candidate, setCandidate] = useState(() => newRun(report));
   const { saving, confirmation, error, save, keyFor } = useManualSave('verifications', onSaved);
@@ -116,7 +116,7 @@ export function RunForm({ report, onSaved }: { report: Report; onSaved(id: strin
     <section className="panel">
       <h2>Record verification</h2>
       <p className="muted">Target scenario {report.targetId}. Enter only the outcomes you observed.</p>
-      <form onSubmit={(event) => { void submit(event); }}>
+      <form onChange={onEdit} onSubmit={(event) => { void submit(event); }}>
         <fieldset disabled={saving || !!confirmation} className="form-fields" aria-label="Verification evidence">
           <button className="secondary" type="button" onClick={copyConditions}>Copy original conditions to candidate</button>
           {changedConditions.length > 0 && <p className="callout">Different entries in {changedConditions.join(', ')}. Review before saving.</p>}

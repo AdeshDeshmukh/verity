@@ -26,6 +26,10 @@ The [setup instructions](../README.md#run-locally) were checked on macOS with No
 | Client | 90.62% | 89.57% | 91.81% | 92.83% |
 | Server | 94.67% | 95.12% | 94.69% | 95.69% |
 
+### Workspace follow-up
+
+The workspace branch adds two React tests for discard confirmation and recovery after a failed history refresh. A Chromium workflow saves a second snapshot for an open report and checks that the draft survives the return from the demo. The original clean-install counts above predate these checks.
+
 ### Reviewer walkthrough
 
 A second clean copy used the example configuration with isolated ports and `npm run dev`. Chromium saved the incomplete fix, the correct fix and a manual verification across two reports. After restarting the application, database and browser, all three snapshots reopened from history. The saved responses and Markdown matched their pre-restart values.

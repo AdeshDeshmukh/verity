@@ -229,3 +229,36 @@ test('the calendar travels between the dashboard and review, with an instant red
   await page.getByRole('radio', { name: 'Correct fix' }).check();
   await page.getByText('Verified for recorded scenarios').waitFor();
 });
+
+test('returning from a demo save refreshes history without losing a manual draft', async t => {
+  const { page, snapshots } = await startWorkspace(t);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const button = name => page.getByRole('button', { name, exact: true });
+  await page.goto('/');
+  await button('Explore demo').click();
+  await button('Save snapshot').click();
+  const saved = page.getByRole('link', { name: 'Open saved snapshot' });
+  await saved.waitFor();
+  const first = await snapshots.findOne();
+  await page.goto('/#/reports/' + first.reportId);
+  const revision = page.getByLabel('Revision', { exact: true }).first();
+  await revision.fill('work in progress');
+  const history = page.locator('a[href^="#/verifications/"]');
+  assert.equal(await history.count(), 1);
+  await button('Explore demo').click();
+  await page.getByRole('radio', { name: 'Correct fix' }).check();
+  await button('Save snapshot').click();
+  await saved.waitFor();
+  const href = await saved.getAttribute('href');
+  await button('Back to workspace').click();
+  await page.locator(`a[href="${href}"]`).waitFor();
+  assert.equal(await history.count(), 2);
+  assert.equal(await revision.inputValue(), 'work in progress');
+  const reports = page.getByRole('link', { name: 'Reports', exact: true });
+  page.once('dialog', dialog => dialog.dismiss());
+  await reports.click();
+  assert.equal(await revision.inputValue(), 'work in progress');
+  page.once('dialog', dialog => dialog.accept());
+  await reports.click();
+  await page.getByRole('heading', { name: 'Saved reports' }).waitFor();
+});
