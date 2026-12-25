@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createReport, getReport, listReports, type ManualReportInput } from './report-api';
+import { createReport, getReport, getVerification, listReports, type ManualReportInput } from './report-api';
 
 const draft: ManualReportInput = {
   mode: 'manual', project: 'Sample', title: 'End date', observedProblem: 'Missing records',
@@ -52,6 +52,9 @@ it('refuses a response for another saved record, even on HTTP 200', async () => 
   const id = '123456789012345678901234';
   const wrong = '123456789012345678901235';
   vi.stubGlobal('fetch', vi.fn()
-    .mockResolvedValueOnce(Response.json({ report: { ...draft, id: wrong }, verifications: [] })));
-  await expect(getReport(id, new AbortController().signal)).rejects.toThrow(/requested report/);
+    .mockResolvedValueOnce(Response.json({ report: { ...draft, id: wrong }, verifications: [] }))
+    .mockResolvedValueOnce(Response.json({ verification: { id: wrong, reportId: id, reportSnapshot: { id } } })));
+  const { signal } = new AbortController();
+  await expect(getReport(id, signal)).rejects.toThrow(/requested report/);
+  await expect(getVerification(id, signal)).rejects.toThrow(/requested verification/);
 });

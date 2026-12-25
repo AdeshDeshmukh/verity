@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import type { Report } from './report-api';
+import type { ManualVerificationInput, Report, Verification } from './report-api';
 
 const reportId = '123456789012345678901234';
+const verificationId = 'fedcba987654321098765432';
 const timestamp = '2026-12-25T10:30:00.000Z';
 const report = {
   id: reportId, mode: 'manual', project: 'Date filter', title: 'Include the final day',
@@ -15,11 +16,46 @@ const report = {
   ],
 } satisfies Report;
 
-function matchingReply(options: RequestInit) {
+const targetOriginal = {
+  scenarioId: 'S1', status: 'fail', actual: false,
+  failure: { kind: 'reported-symptom', detail: 'The afternoon record was excluded.' },
+} as const;
+const targetCandidate = { scenarioId: 'S1', status: 'pass', actual: true } as const;
+const nextOriginal = { scenarioId: 'S2', status: 'pass', actual: false } as const;
+const nextCandidate = {
+  scenarioId: 'S2', status: 'fail', actual: true, failure: { kind: 'assertion', detail: 'Included the next day.' },
+} as const;
+const shared = {
+  dataset: 'fixture-1', steps: report.steps, scenarios: report.scenarios, environment: { description: 'UTC' },
+};
+const saved = {
+  id: verificationId, reportId, reportSnapshot: report, source: 'manual', createdAt: timestamp,
+  original: { revision: 'before', evidence: { ...shared, observations: [targetOriginal, nextOriginal] } },
+  candidate: { revision: 'after', evidence: { ...shared, observations: [targetCandidate, nextCandidate] } },
+  comparison: {
+    rows: [
+      { scenarioId: 'S2', label: 'Next midnight', original: nextOriginal, candidate: nextCandidate, outcome: 'regression', assertionMode: 'exact' },
+      { scenarioId: 'S1', label: 'Afternoon record', original: targetOriginal, candidate: targetCandidate, outcome: 'resolved', assertionMode: 'exact' },
+    ],
+    warnings: [],
+    totals: {
+      original: { passed: 1, failed: 1, incomplete: 0 },
+      candidate: { passed: 1, failed: 1, incomplete: 0 },
+      outcomes: { regression: 1, resolved: 1, 'still-failing': 0, preserved: 0, 'newly-tested': 0, inconclusive: 0 },
+    },
+    target: { scenarioId: 'S1', assessment: 'fixed' },
+    verdict: 'regression-detected',
+  },
+} satisfies Verification;
+
+function reply<T extends { id: string }>(kind: 'report' | 'verification', value: T) {
+  return Response.json({ [kind]: value }, { status: 201, headers: { Location: '/api/' + kind + 's/' + value.id } });
+}
+
+function matchingReply(options: RequestInit, creating: boolean) {
   const body = JSON.parse(String(options.body));
-  return Response.json({ report: { ...report, ...body } }, {
-    status: 201, headers: { Location: '/api/reports/' + report.id },
-  });
+  return creating ? reply('report', { ...report, ...body })
+    : reply('verification', { ...saved, original: body.original, candidate: body.candidate });
 }
 
 function setPath(path: string) {
@@ -40,6 +76,20 @@ function fillReport() {
   fill(screen.getByLabelText('Expected output'), 'true');
 }
 
+async function fillVerification() {
+  const original = within(await screen.findByRole('group', { name: 'Original evidence' }));
+  const candidate = within(screen.getByRole('group', { name: 'Candidate evidence' }));
+  fill(original.getByLabelText('Revision'), 'before');
+  fill(candidate.getByLabelText('Revision'), 'after');
+  fill(original.getByLabelText('Dataset'), 'fixture-1');
+  fill(original.getByLabelText('Environment'), 'UTC');
+  fireEvent.click(screen.getByRole('button', { name: /Copy original/ }));
+  const target = within(candidate.getByRole('group', { name: 'S1 · Afternoon record' }));
+  fill(target.getByLabelText('Status'), 'pass');
+  fill(target.getByLabelText('Actual output'), 'true');
+  return target;
+}
+
 function mockApi(handler: (path: string, options?: RequestInit) => Response | Promise<Response>) {
   const fetch = vi.fn(async (path: string, options?: RequestInit) => path === '/api/health'
     ? Response.json({ status: 'ok', database: 'ready' })
@@ -56,19 +106,6 @@ afterEach(() => {
 });
 
 describe('report workflow', () => {
-  it('opens a saved report and shows the target and typed expectations', async () => {
-    setPath('/');
-    mockApi(path => path === '/api/reports'
-      ? Response.json({ reports: [report] })
-      : Response.json({ report, verifications: [] }));
-    render(<App />);
-    fireEvent.click(await screen.findByRole('link', { name: report.title }));
-    await screen.findByRole('heading', { name: 'S1 · Afternoon record · Target' });
-    expect(screen.getByText('true')).toBeTruthy();
-    expect(screen.getByText('false')).toBeTruthy();
-    expect(screen.getByText('"15:00"')).toBeTruthy();
-  });
-
   it('selects the remaining scenario when the target is removed', () => {
     setPath('/new');
     mockApi(() => Response.json({}));
@@ -79,12 +116,72 @@ describe('report workflow', () => {
     expect(screen.queryByRole('button', { name: 'Remove S2' })).toBeNull();
   });
 
+  it.each(['report', 'verification'])('retries the same %s intent, rotates on edits and rejects wrong evidence', async (kind) => {
+    const creating = kind === 'report';
+    setPath(creating ? '/new' : '/reports/' + reportId);
+    const requests: Headers[] = [];
+    vi.stubGlobal('sessionStorage', { getItem() { throw new Error('blocked'); } });
+    vi.stubGlobal('localStorage', { getItem() { throw new Error('blocked'); } });
+    const fetch = mockApi((_path, options) => {
+      if (options?.method === 'PUT') return new Response(null, { status: 204 });
+      if (options?.method !== 'POST') return Response.json({ report, verifications: [], verification: saved });
+      requests.push(new Headers(options.headers));
+      if (requests.length === 1) throw new TypeError('lost response');
+      if (requests.length === 2) return creating ? reply('report', report) : reply('verification', saved);
+      return matchingReply(options, creating);
+    });
+    render(<App />);
+    if (creating) fillReport();
+    else await fillVerification();
+    const submit = screen.getByRole('button', { name: creating ? 'Create report' : 'Save verification' });
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(submit);
+      expect((await screen.findByRole('alert')).textContent).toContain('Save outcome unknown');
+      expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    }
+    if (creating) fill(screen.getByLabelText('Report title'), 'Edited');
+    else fill(screen.getByLabelText('Actual output'), 'false');
+    fireEvent.click(submit);
+    await vi.waitFor(() => expect(window.location.hash).toBe(creating ? '#/reports/' + reportId : '#/verifications/' + verificationId));
+    const keys = requests.map((headers) => headers.get('Idempotency-Key'));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(requests.every((headers) => headers.get('Verity-Recovery') === 'pending')).toBe(true);
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([path]) => path))
+      .toEqual(['/api' + window.location.hash.slice(1) + '/acknowledgement']);
+  });
+
+  it.each(['report', 'verification'])('holds a saved %s until confirmation and retries only the PUT', async (kind) => {
+    const creating = kind === 'report';
+    const origin = creating ? '/new' : '/reports/' + reportId;
+    setPath(origin);
+    let attempts = 0;
+    const fetch = mockApi((_path, options) => {
+      if (options?.method === 'POST') return matchingReply(options, creating);
+      if (options?.method === 'PUT') return new Response(null, { status: ++attempts === 1 ? 503 : 204 });
+      return Response.json({ report, verifications: [], verification: saved });
+    });
+    render(<App />);
+    if (creating) fillReport();
+    else await fillVerification();
+    const button = screen.getByRole('button', { name: creating ? 'Create report' : 'Save verification' });
+    fireEvent.click(button);
+    await screen.findByText(/Confirmation failed/);
+    expect(window.location.hash).toBe('#' + origin);
+    expect(button.closest('fieldset')?.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry confirmation' }));
+    await vi.waitFor(() => expect(window.location.hash).toBe(creating ? '#/reports/' + reportId : '#/verifications/' + verificationId));
+    expect(attempts).toBe(2);
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
+
   it('ignores late confirmation success after leaving the report form', async () => {
     setPath('/new');
     let finish!: (response: Response) => void;
     const held = new Promise<Response>((resolve) => { finish = resolve; });
     const fetch = mockApi((_path, init) => {
-      if (init?.method === 'POST') return matchingReply(init);
+      if (init?.method === 'POST') return matchingReply(init, true);
       if (init?.method === 'PUT') return held;
       return Response.json({ reports: [] });
     });
@@ -97,6 +194,25 @@ describe('report workflow', () => {
     await screen.findByText(/No reports yet/);
     await act(async () => finish(new Response(null, { status: 204 })));
     expect(window.location.hash).toBe('#/');
+  });
+
+  it('lets a new tab identify and confirm recovered writes from history without re-submission', async () => {
+    setPath('/');
+    const fetch = mockApi((path, options) => {
+      if (options?.method === 'PUT') return new Response(null, { status: 204 });
+      return path === '/api/reports' ? Response.json({ reports: [{ ...report, pending: true }] })
+        : Response.json({ report, verifications: [{ id: verificationId, originalRevision: 'before', candidateRevision: 'after',
+          createdAt: timestamp, verdict: 'verified', pending: true }] });
+    });
+    render(<App />);
+    for (const name of [report.title, 'before → after']) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirm save' }));
+      await screen.findByText('Save confirmed');
+      if (name === report.title) fireEvent.click(screen.getByRole('link', { name }));
+    }
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([path]) => path))
+      .toEqual(['/api/reports/' + reportId + '/acknowledgement', '/api/verifications/' + verificationId + '/acknowledgement']);
   });
 
   it('allows a failed receipt confirmation to be retried without writing another report', async () => {
@@ -157,9 +273,59 @@ describe('report workflow', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Reports' }));
     await screen.findByText(/No reports yet/);
     expect(post?.[1].signal?.aborted).toBe(true);
-    await act(async () => { finish(matchingReply(post![1])); });
+    await act(async () => { finish(matchingReply(post![1], true)); });
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
     expect(window.location.hash).toBe('#/');
+  });
+
+  it.each(['report', 'verification'])('respects navigation before %s save cleanup runs', async (kind) => {
+    const creating = kind === 'report';
+    setPath(creating ? '/new' : `/reports/${reportId}`);
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    const fetch = mockApi((path, options) => {
+      if (options?.method === 'POST') return pending;
+      if (path === '/api/reports') return Response.json({ reports: [] });
+      return Response.json({ report, verifications: [], verification: saved });
+    });
+    render(<App />);
+    if (creating) fillReport();
+    else await fillVerification();
+    fireEvent.click(screen.getByRole('button', { name: creating ? 'Create report' : 'Save verification' }));
+    const post = fetch.mock.calls.find(([, options]) => options?.method === 'POST');
+    await act(async () => {
+      window.location.hash = '/';
+      expect(post?.[1]?.signal?.aborted).toBe(false);
+      finish(matchingReply(post![1]!, creating));
+    });
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    expect(window.location.hash).toBe('#/');
+    expect(await screen.findByText(/No reports yet/)).toBeTruthy();
+  });
+
+  it('keeps the verification draft and opens the correct history after a committed save loses its reply', async () => {
+    setPath(`/reports/${reportId}`);
+    const snapshots: ManualVerificationInput[] = [];
+    const fetch = mockApi((_path, options) => {
+      if (options?.method === 'POST') {
+        snapshots.push(JSON.parse(String(options.body)));
+        throw new TypeError('Connection closed after insert');
+      }
+      return Response.json({ report, verifications: [] });
+    });
+    render(<App />);
+    const target = await fillVerification();
+    fireEvent.click(screen.getByRole('button', { name: 'Save verification' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Save outcome unknown');
+    const link = within(alert).getByRole('link');
+    expect(link.getAttribute('href')).toBe(`#/reports/${reportId}`);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect((target.getByLabelText('Actual output') as HTMLTextAreaElement).value).toBe('true');
+    expect(screen.getByDisplayValue('after')).toBeTruthy();
+    expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0].candidate.evidence.observations[0]).toEqual(targetCandidate);
   });
 
   it('preserves report inputs after an API error', async () => {
@@ -181,7 +347,7 @@ describe('report workflow', () => {
       if (init?.method === 'PUT') return new Response(null, { status: 204 });
       if (init?.method !== 'POST') return Response.json({ report, verifications: [] });
       if (++attempts === 1) return Response.json({ message: 'The JSON body exceeds 256 KB.' }, { status: 413 });
-      return matchingReply(init);
+      return matchingReply(init, true);
     });
     render(<App />);
     fillReport();
@@ -197,6 +363,239 @@ describe('report workflow', () => {
     fireEvent.click(submit);
     await screen.findByRole('heading', { name: 'Saved verifications' });
     expect(attempts).toBe(2);
+  });
+
+  it('keeps both runs editable after a 413 and submits only the corrected verification', async () => {
+    setPath(`/reports/${reportId}`);
+    const submissions: ManualVerificationInput[] = [];
+    mockApi((path, init) => {
+      if (init?.method === 'PUT') return new Response(null, { status: 204 });
+      if (path === `/api/verifications/${verificationId}`) return Response.json({ verification: saved });
+      if (init?.method !== 'POST') return Response.json({ report, verifications: [] });
+      const body = String(init.body);
+      submissions.push(JSON.parse(body));
+      if (new TextEncoder().encode(body).length > 256 * 1024) {
+        return Response.json({ message: 'The JSON body exceeds 256 KB.' }, { status: 413 });
+      }
+      return matchingReply(init, false);
+    });
+    render(<App />);
+    const target = await fillVerification();
+    const original = within(screen.getByRole('group', { name: 'Original evidence' }));
+    const candidate = within(screen.getByRole('group', { name: 'Candidate evidence' }));
+    fill(original.getAllByLabelText('Status')[0], 'fail');
+    fill(original.getByLabelText('Actual output'), 'false');
+    fill(original.getByLabelText('Failure reason'), 'reported-symptom');
+    fill(original.getByLabelText('Failure detail'), targetOriginal.failure.detail);
+    const output = target.getByLabelText<HTMLTextAreaElement>('Actual output');
+    const tooLarge = JSON.stringify('x'.repeat(256 * 1024));
+    fill(output, tooLarge);
+    const submit = screen.getByRole('button', { name: 'Save verification' });
+    fireEvent.click(submit);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('256 KB');
+    expect(screen.queryByText(/Save outcome unknown/)).toBeNull();
+    expect(submissions).toHaveLength(1);
+    expect(original.getByLabelText<HTMLInputElement>('Revision').value).toBe('before');
+    expect(candidate.getByLabelText<HTMLInputElement>('Revision').value).toBe('after');
+    expect(original.getByLabelText<HTMLTextAreaElement>('Actual output').value).toBe('false');
+    expect(output.value).toBe(tooLarge);
+    expect(output.matches(':disabled')).toBe(false);
+
+    fill(output, 'true');
+    fireEvent.click(submit);
+    await screen.findByText('Saved verification');
+    expect(submissions).toHaveLength(2);
+    expect(submissions[1].original).toEqual(submissions[0].original);
+    expect(submissions[1].original.evidence.observations[0]).toEqual(targetOriginal);
+    expect(submissions[1].candidate.evidence.observations[0]).toEqual(targetCandidate);
+  });
+
+  it('copies conditions without copying observed outcomes and retains evidence after a failed save', async () => {
+    setPath(`/reports/${reportId}`);
+    const fetch = mockApi((path) => path.endsWith('/verifications')
+      ? Response.json({ message: 'MongoDB is unavailable.' }, { status: 503 })
+      : Response.json({ report, verifications: [] }));
+    render(<App />);
+    const original = within(await screen.findByRole('group', { name: 'Original evidence' }));
+    const candidate = within(screen.getByRole('group', { name: 'Candidate evidence' }));
+    fill(original.getByLabelText('Revision'), 'before');
+    fill(candidate.getByLabelText('Revision'), 'after');
+    fill(original.getByLabelText('Dataset'), 'fixture-1');
+    fill(original.getByLabelText('Environment'), 'UTC');
+    const target = within(original.getByRole('group', { name: 'S1 · Afternoon record' }));
+    fill(target.getByLabelText('Status'), 'pass');
+    fill(target.getByLabelText('Actual output'), 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy original conditions to candidate' }));
+    expect((candidate.getByLabelText('Dataset') as HTMLInputElement).value).toBe('fixture-1');
+    const otherTarget = within(candidate.getByRole('group', { name: 'S1 · Afternoon record' }));
+    expect((otherTarget.getByLabelText('Status') as HTMLSelectElement).value).toBe('missing');
+    fireEvent.click(screen.getByRole('button', { name: 'Save verification' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('MongoDB is unavailable.');
+    expect(within(screen.getByRole('alert')).getByRole('link').getAttribute('href')).toBe(`#/reports/${reportId}`);
+    expect((target.getByLabelText('Actual output') as HTMLTextAreaElement).value).toBe('true');
+    expect((candidate.getByLabelText('Revision') as HTMLInputElement).value).toBe('after');
+    expect(fetch).toHaveBeenCalledWith(`/api/reports/${reportId}/verifications`, expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('requires fresh candidate results after copying over a filled run and after a revision change', async () => {
+    setPath(`/reports/${reportId}`);
+    const fetch = mockApi((path, init) => {
+      if (init?.method === 'PUT') return new Response(null, { status: 204 });
+      if (path.endsWith('/verifications')) return matchingReply(init!, false);
+      if (path === `/api/verifications/${verificationId}`) return Response.json({ verification: saved });
+      return Response.json({ report, verifications: [] });
+    });
+    render(<App />);
+    const original = within(await screen.findByRole('group', { name: 'Original evidence' }));
+    const candidate = within(screen.getByRole('group', { name: 'Candidate evidence' }));
+    for (const side of [original, candidate]) {
+      fill(side.getByLabelText('Revision'), side === original ? 'before' : 'after');
+      fill(side.getByLabelText('Dataset'), 'fixture-1');
+      fill(side.getByLabelText('Environment'), side === original ? 'UTC' : 'IST');
+      fill(side.getAllByLabelText('Status')[0], 'pass');
+      fill(side.getByLabelText('Actual output'), 'true');
+      fill(side.getAllByLabelText('Status')[1], 'blocked');
+    }
+    const copy = screen.getByRole('button', { name: /Copy original/ });
+    const save = screen.getByRole('button', { name: 'Save verification' }) as HTMLButtonElement;
+    fireEvent.click(copy);
+    fireEvent.click(copy);
+    expect(save.disabled).toBe(true);
+    expect(original.queryByText(/Confirm result/)).toBeNull();
+    expect(candidate.getAllByText(/Confirm result/)).toHaveLength(2);
+    expect((candidate.getByLabelText('Actual output') as HTMLTextAreaElement).value).toBe('true');
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    for (const button of candidate.getAllByText(/Confirm result/)) fireEvent.click(button);
+    fireEvent.click(copy);
+    expect(save.disabled).toBe(false);
+    fill(candidate.getByLabelText('Revision'), 'updated');
+    expect(candidate.getAllByText(/Confirm result/)).toHaveLength(2);
+    fill(candidate.getAllByLabelText('Status')[1], 'missing');
+    fireEvent.click(candidate.getByText(/Confirm result/));
+    fireEvent.click(save);
+    expect(await screen.findByText('Regression detected')).toBeTruthy();
+  });
+
+  it('invalidates just the edited row, including changes copied from the original', async () => {
+    setPath(`/reports/${reportId}`);
+    mockApi(() => Response.json({ report, verifications: [] }));
+    render(<App />);
+    const original = within(await screen.findByRole('group', { name: 'Original evidence' }));
+    const candidate = within(screen.getByRole('group', { name: 'Candidate evidence' }));
+    const target = within(candidate.getByRole('group', { name: /S1 · Afternoon/ }));
+    const other = within(candidate.getByRole('group', { name: /S2 · Next/ }));
+    fill(target.getByLabelText('Status'), 'pass');
+    fill(target.getByLabelText('Actual output'), 'true');
+    fill(other.getByLabelText('Status'), 'blocked');
+    fill(target.getByLabelText('Expected output'), 'null');
+    expect(other.queryByText(/Confirm result/)).toBeNull();
+    fireEvent.click(target.getByText(/Confirm result/));
+    fireEvent.click(screen.getByRole('button', { name: /Copy original/ }));
+    expect(target.getByText(/Confirm result/)).toBeTruthy();
+    expect(other.queryByText(/Confirm result/)).toBeNull();
+    fill(target.getByLabelText('Status'), 'missing');
+    fill(target.getByLabelText('Status'), 'pass');
+    expect((target.getByLabelText('Actual output') as HTMLTextAreaElement).value).toBe('');
+    expect(target.queryByText(/Confirm result/)).toBeNull();
+    fill(original.getByLabelText('Dataset'), 'new fixture');
+    expect(original.queryByText(/Confirm result/)).toBeNull();
+  });
+
+  it('cannot revive an earlier actual output by switching through a blocked result', async () => {
+    setPath(`/reports/${reportId}`);
+    mockApi(() => Response.json({ report, verifications: [] }));
+    render(<App />);
+    const original = within(await screen.findByRole('group', { name: 'Original evidence' }));
+    const row = within(original.getByRole('group', { name: /S1 · Afternoon/ }));
+    const status = row.getByLabelText('Status');
+    fill(status, 'pass');
+    fill(row.getByLabelText('Actual output'), 'true');
+    fill(original.getByLabelText('Steps used'), 'Run a different test');
+    expect(row.getByText(/Confirm result/)).toBeTruthy();
+    fill(status, 'blocked');
+    fill(row.getByLabelText('Note (optional)'), 'New data missing');
+    fill(status, 'pass');
+    expect((row.getByLabelText('Actual output') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('ignores object key order and marks a changed test reference on the original only', async () => {
+    setPath(`/reports/${reportId}`);
+    const scenario = { ...report.scenarios[0], input: { first: 1, second: 2 } };
+    mockApi(() => Response.json({ report: { ...report, scenarios: [scenario] }, verifications: [] }));
+    render(<App />);
+    const original = within(await screen.findByRole('group', { name: 'Original evidence' }));
+    fill(original.getByLabelText('Status'), 'blocked');
+    fill(original.getByLabelText('Input'), '{"second":2,"first":1}');
+    expect(screen.queryByText(/Confirm result/)).toBeNull();
+    fill(original.getByLabelText('Test reference'), 'Other test');
+    expect(original.getByText(/Changed test reference/)).toBeTruthy();
+    expect(screen.getAllByText(/Confirm result/)).toHaveLength(1);
+  });
+
+  it('rejects unsafe and malformed JSON locally and lets the author explicitly choose literal text', async () => {
+    setPath('/new');
+    const fetch = mockApi(() => Response.json({ message: 'Check the title.' }, { status: 400 }));
+    render(<App />);
+    fillReport();
+    const save = screen.getByRole('button', { name: 'Create report' });
+    const expected = screen.getByLabelText('Expected output');
+    const invalidNumbers = ['1e400', '9007199254740993', '1e-400', '-0', '1.0000000000000001', '0.10000000000000001'];
+    const inputs = invalidNumbers.flatMap(token => [token, `{"items":[${token}]}`]);
+    for (const invalid of [...inputs, '{"value":']) {
+      fill(expected, invalid);
+      fireEvent.click(save);
+      expect((await screen.findByRole('alert')).textContent).toContain('S1 expected output');
+      expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    }
+    fill(expected, 'null');
+    fill(screen.getByLabelText('Format for expected output'), 'text');
+    fill(screen.getByLabelText('Format for input'), 'json');
+    fill(screen.getByLabelText('Input'), 'true');
+    fireEvent.click(save);
+    await screen.findByText(/Check the title/);
+    const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).scenarios[0]).toMatchObject({ input: true, expected: 'null' });
+  });
+
+  it.each([
+    { expected: null, token: '1e400' },
+    { expected: 0, token: '1e-400' },
+    { expected: 0, token: '-0' },
+    { expected: 1, token: '1.0000000000000001' },
+    { expected: 0.1, token: '0.10000000000000001' },
+  ])('blocks $token before it can be sent as a matching $expected', async ({ expected, token }) => {
+    setPath(`/reports/${reportId}`);
+    const exactReport = { ...report, scenarios: [{ ...report.scenarios[0], expected }] };
+    const fetch = mockApi((path) => path.endsWith('/verifications')
+      ? Response.json({ message: 'Rejected' }, { status: 400 })
+      : Response.json({ report: exactReport, verifications: [] }));
+    render(<App />);
+    const candidate = await fillVerification();
+    fill(candidate.getByLabelText('Actual output'), token);
+    const save = screen.getByRole('button', { name: 'Save verification' });
+    fireEvent.click(save);
+    expect((await screen.findByRole('alert')).textContent).toContain('Candidate S1 actual output');
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    fill(candidate.getByLabelText('Actual output'), JSON.stringify(expected));
+    fireEvent.click(save);
+    await screen.findByText('Rejected');
+    const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).candidate.evidence.observations[0].actual).toBe(expected);
+  });
+
+  it('marks zero changing to negative zero stale even before saving', async () => {
+    setPath(`/reports/${reportId}`);
+    const exactReport = { ...report, scenarios: [{ ...report.scenarios[0], expected: 0 }] };
+    mockApi(() => Response.json({ report: exactReport, verifications: [] }));
+    render(<App />);
+    const target = await fillVerification();
+    fill(target.getByLabelText('Actual output'), '0');
+    fill(target.getByLabelText('Expected output'), '0.00');
+    expect(target.queryByText(/Confirm result/)).toBeNull();
+    fill(target.getByLabelText('Expected output'), '-0');
+    expect(target.getByText(/Confirm result/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save verification' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
 });

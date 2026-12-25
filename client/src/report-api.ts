@@ -1,10 +1,16 @@
 import { canonicalJson } from '../../server/src/canonical-json.js';
 import type { ReportInput, VerificationInput } from '../../server/src/report-input.js';
+import type { RunEvidence } from '../../server/src/evidence.js';
 
 export type Report = ReportInput & { id: string; createdAt: string; updatedAt: string };
 export type ManualReportInput = Extract<ReportInput, { mode: 'manual' }>;
 export type Verification = VerificationInput & {
   id: string; reportId: string; createdAt: string; reportSnapshot: Report;
+};
+export type ManualVerificationInput = {
+  mode: 'manual';
+  original: { revision: string; evidence: RunEvidence };
+  candidate: { revision: string; evidence: RunEvidence };
 };
 type ReportSummary = Pick<Report, 'id' | 'project' | 'title' | 'mode' | 'createdAt'> & { pending?: boolean };
 type VerificationSummary = Pick<Verification, 'id' | 'source' | 'createdAt'> & {
@@ -38,11 +44,12 @@ type RequestOptions = {
 };
 
 async function request<T>(path: string, { signal, post }: RequestOptions = {}): Promise<T> {
+  const save = post;
   const deadline = AbortSignal.timeout(5000);
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const headers = new Headers({ 'Content-Type': 'application/json' });
-  if (post?.idempotencyKey) {
-    headers.set('Idempotency-Key', post.idempotencyKey);
+  if (save?.idempotencyKey) {
+    headers.set('Idempotency-Key', save.idempotencyKey);
     headers.set('Verity-Recovery', 'pending');
   }
   const options: RequestInit = post
@@ -54,7 +61,7 @@ async function request<T>(path: string, { signal, post }: RequestOptions = {}): 
       if (combined.aborted) throw error;
       return null;
     });
-    if (post && response.status >= 500) {
+    if (save && response.status >= 500) {
       const detail = response.status === 503 ? 'MongoDB is unavailable.' : '';
       throw new UnknownSaveError(detail);
     }
@@ -65,12 +72,12 @@ async function request<T>(path: string, { signal, post }: RequestOptions = {}): 
         : [];
       throw new ApiError(message, fields);
     }
-    if (post) {
-      const id = body?.[post.key]?.id;
+    if (save) {
+      const id = body?.[save.key]?.id;
       if (response.status !== 201 || typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id)) {
         throw new UnknownSaveError();
       }
-      if (post.idempotencyKey && response.headers.get('Location') !== `/api/${post.key}s/${id}`) {
+      if (save.idempotencyKey && response.headers.get('Location') !== `/api/${save.key}s/${id}`) {
         throw new UnknownSaveError();
       }
     }
@@ -78,7 +85,7 @@ async function request<T>(path: string, { signal, post }: RequestOptions = {}): 
     return body as T;
   } catch (error) {
     if (error instanceof ApiError || error instanceof UnknownSaveError) throw error;
-    if (post) throw new UnknownSaveError();
+    if (save) throw new UnknownSaveError();
     if (deadline.aborted && combined.reason === deadline.reason) throw new Error('Loading timed out. Try again.', { cause: error });
     throw error;
   }
@@ -110,6 +117,20 @@ export async function getReport(id: string, signal: AbortSignal) {
   return result;
 }
 
+export async function createVerification(
+  id: string, body: ManualVerificationInput | { mode: 'demo'; candidateVariant: 'incomplete' | 'correct' },
+  signal?: AbortSignal, idempotencyKey?: string,
+) {
+  const result = await request<{ verification: Verification }>(`/api/reports/${encodeURIComponent(id)}/verifications`, {
+    signal, post: { key: 'verification', body, idempotencyKey },
+  });
+  const saved = result.verification;
+  if (body.mode === 'manual' && (saved.source !== 'manual' || saved.reportId !== id ||
+    saved.reportSnapshot?.id !== id || canonicalJson(body.original) !== canonicalJson(saved.original) ||
+    canonicalJson(body.candidate) !== canonicalJson(saved.candidate))) throw new UnknownSaveError();
+  return result;
+}
+
 export type SaveKind = 'reports' | 'verifications';
 
 export async function acknowledge(kind: SaveKind, id: string) {
@@ -117,4 +138,12 @@ export async function acknowledge(kind: SaveKind, id: string) {
     method: 'PUT', keepalive: true, signal: AbortSignal.timeout(5000),
   });
   if (response.status !== 204) throw new Error('Could not confirm receipt. The saved record remains available.');
+}
+
+export async function getVerification(id: string, signal: AbortSignal) {
+  const result = await request<{ verification: Verification }>(`/api/verifications/${encodeURIComponent(id)}`, { signal });
+  const saved = result.verification;
+  if (saved?.id !== id.toLowerCase() || !saved.reportId || saved.reportSnapshot?.id !== saved.reportId ||
+    !Array.isArray(saved.comparison?.rows)) throw new Error('Could not load the requested verification. Try again.');
+  return result;
 }

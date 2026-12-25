@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { ConnectionStatus } from './ConnectionStatus';
 import { Icon } from './Icon';
 import { ReportForm } from './ReportForm';
-import { acknowledge, type SaveKind, errorMessage, getReport, listReports } from './report-api';
+import { verdictLabels } from '../../server/src/review.js';
+import { RunForm } from './RunForm';
+import { acknowledge, type SaveKind, errorMessage, getReport, getVerification, listReports } from './report-api';
 
 type Resource<T> =
   | { status: 'loading' }
@@ -84,33 +86,41 @@ function ReportPage({ id }: { id: string }) {
   if (state.status !== 'ready') return <Loading state={state} retry={retry} />;
   const { report, verifications } = state.data;
   return (
-    <section className="panel">
-      <h1>{report.title}</h1>
-      <p className="muted">{report.project}</p>
-      <p>{report.observedProblem}</p>
-      {'issueUrl' in report && report.issueUrl && /^https?:\/\//i.test(report.issueUrl) &&
-        <a href={report.issueUrl}>Original issue</a>}
-      <details>
-        <summary>Reproduction recipe</summary>
-        {report.prerequisites && <p>{report.prerequisites}</p>}
-        <ol>{report.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
-      </details>
-      <h2>Required scenarios</h2>
-      {report.scenarios.map(scenario => (
-        <article className="scenario-details" key={scenario.id}>
-          <h3>{scenario.id} · {scenario.label}{scenario.id === report.targetId && ' · Target'}</h3>
-          <p>{scenario.assertionMode === 'exact' ? 'Exact value' : 'Contributor judgment'}</p>
-          <dl>
-            <dt>Input</dt><dd><pre>{JSON.stringify(scenario.input, null, 2)}</pre></dd>
-            <dt>Expected output</dt><dd><pre>{JSON.stringify(scenario.expected, null, 2)}</pre></dd>
-          </dl>
-        </article>
-      ))}
-      <h2>Saved verifications</h2>
-      <p className="muted">{verifications.length} saved</p>
-      <a href="#/">Back to reports</a>
-    </section>
+    <>
+      <section className="panel">
+        <h1>{report.title}</h1>
+        <p className="muted">{report.project}</p>
+        <p>{report.observedProblem}</p>
+        {'issueUrl' in report && report.issueUrl && /^https?:\/\//i.test(report.issueUrl) &&
+          <a href={report.issueUrl}>Original issue</a>}
+        <details>
+          <summary>Reproduction recipe</summary>
+          {report.prerequisites && <p>{report.prerequisites}</p>}
+          <ol>{report.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+        </details>
+        <h2>Saved verifications</h2>
+        {verifications.length === 0 ? <p className="muted">No verifications saved for this report.</p> :
+            <ul className="link-list">{verifications.map(({ id, verdict, originalRevision, candidateRevision, createdAt, pending }) => (
+            <li key={id}><a href={`#/verifications/${id}`}>{originalRevision} → {candidateRevision}</a>
+              <span className="muted">{verdictLabels[verdict]} · <time dateTime={createdAt}>{new Date(createdAt).toLocaleString()}</time></span>
+              {pending && <PendingSave kind="verifications" id={id} />}</li>
+          ))}</ul>}
+      </section>
+      <RunForm key={id} report={report} onSaved={(savedId) => { window.location.hash = `/verifications/${savedId}`; }} />
+    </>
   );
+}
+
+function VerificationPage({ id }: { id: string }) {
+  const load = useCallback((signal: AbortSignal) => getVerification(id, signal), [id]);
+  const { state, retry } = useResource(load);
+  return state.status === 'ready'
+    ? <section className="panel">
+        <h1>Saved verification</h1>
+        <p>{verdictLabels[state.data.verification.comparison.verdict]}</p>
+        <a href={`#/reports/${state.data.verification.reportId}`}>Back to report</a>
+      </section>
+    : <Loading state={state} retry={retry} />;
 }
 
 export function App() {
@@ -125,9 +135,11 @@ export function App() {
   }, []);
 
   const report = /^\/reports\/([a-f0-9]{24})$/i.exec(path)?.[1];
+  const verification = /^\/verifications\/([a-f0-9]{24})$/i.exec(path)?.[1];
   let page;
   if (path === '/new') page = <ReportForm onCreated={(id) => { window.location.hash = `/reports/${id}`; }} />;
   else if (report) page = <ReportPage key={report} id={report} />;
+  else if (verification) page = <VerificationPage key={verification} id={verification} />;
   else if (path === '/') page = <Home />;
   else page = <section className="panel"><h1>Page not found</h1><a href="#/">Return to reports</a></section>;
 
