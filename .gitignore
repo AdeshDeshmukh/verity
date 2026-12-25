@@ -24,3 +24,6 @@ playwright-report/
 .DS_Store
 .idea/
 .vscode/
+
+# Local Vercel project settings and generated functions
+.vercel/
